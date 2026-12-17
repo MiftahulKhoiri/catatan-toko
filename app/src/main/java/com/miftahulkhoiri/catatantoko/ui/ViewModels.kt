@@ -401,6 +401,19 @@ class PengeluaranFormViewModel(savedState: SavedStateHandle, private val toko: T
     /** true = yang diketik harga total yang dibayar; harga per satuan dihitung otomatis. */
     var pakaiTotal by mutableStateOf(true)
     var hargaTotal by mutableStateOf("")
+    /** Beli per kemasan (pak/dus/partai), stok tetap dalam satuan bahan (mis. bungkus). */
+    var beliKemasan by mutableStateOf(false)
+    var namaKemasan by mutableStateOf("pak")
+    var isiKemasan by mutableStateOf("")
+    val kemasanAktif: Boolean get() = beliKemasan && kategori == Kategori.BAHAN && nama.isNotBlank()
+
+    /** Jumlah dalam satuan bahan (mis. 5 pak × 10 = 50 bungkus). */
+    fun jumlahSatuan(): Double? {
+        val j = parseJumlah(jumlah) ?: return null
+        if (!kemasanAktif) return j
+        val isi = parseJumlah(isiKemasan) ?: return null
+        return j * isi
+    }
     /** Harga per satuan terakhir dari daftar, sebagai petunjuk. */
     var hargaSebelumnya by mutableStateOf<Long?>(null)
         private set
@@ -445,20 +458,27 @@ class PengeluaranFormViewModel(savedState: SavedStateHandle, private val toko: T
 
     /** Harga per satuan yang disimpan. */
     fun hargaPerSatuan(): Long? {
-        if (!pakaiTotal) return parseHarga(harga)
+        if (!pakaiTotal) {
+            val h = parseHarga(harga) ?: return null
+            if (!kemasanAktif) return h
+            val isi = parseJumlah(isiKemasan) ?: return null
+            return if (isi > 0) Math.round(h / isi) else null
+        }
         val t = parseHarga(hargaTotal) ?: return null
-        val j = parseJumlah(jumlah) ?: return null
+        val j = jumlahSatuan() ?: return null
         return if (j > 0) Math.round(t / j) else null
     }
 
     fun total(): Long {
         if (pakaiTotal) return parseHarga(hargaTotal) ?: 0
+        // Harga per kemasan × jumlah kemasan, atau harga per satuan × jumlah.
         val j = parseJumlah(jumlah) ?: return 0
         return Math.round(j * (parseHarga(harga) ?: 0))
     }
 
     fun simpan(selesai: () -> Unit) {
-        val j = parseJumlah(jumlah)
+        val j = jumlahSatuan()
+        if (kemasanAktif && (parseJumlah(isiKemasan) ?: 0.0) <= 0) { galat = "Isi berapa $satuan per $namaKemasan"; return }
         val h = hargaPerSatuan()
         val dagangan = kategori == Kategori.DAGANGAN
         galat = when {

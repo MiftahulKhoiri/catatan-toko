@@ -1,6 +1,7 @@
 package com.miftahulkhoiri.catatantoko.ui.screens
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -139,11 +140,40 @@ fun FormPengeluaranScreen(
             } else {
                 KolomTeks("Nama belanja/biaya", vm.nama, { vm.nama = it })
             }
-            val satuanTeks = if (vm.kategori == Kategori.BAHAN && vm.nama.isNotBlank()) vm.satuan.ifBlank { "satuan" } else "satuan"
-            KolomTeks(
-                "Jumlah dibeli", vm.jumlah, { vm.jumlah = it }, desimal = true,
-                keterangan = if (vm.kategori == Kategori.BAHAN && vm.nama.isNotBlank()) "Dalam ${vm.satuan}, mis. 1 karung = 50 kg" else null,
-            )
+            val satuanBahan = if (vm.kategori == Kategori.BAHAN && vm.nama.isNotBlank()) vm.satuan.ifBlank { "satuan" } else "satuan"
+            if (vm.kategori == Kategori.BAHAN && vm.nama.isNotBlank()) {
+                BarisSakelar(
+                    "Beli per pak / dus / partai",
+                    "Nyalakan jika belinya per kemasan tapi dipakainya per $satuanBahan",
+                    vm.beliKemasan,
+                ) { vm.beliKemasan = it }
+            }
+            val satuanTeks = if (vm.kemasanAktif) vm.namaKemasan.ifBlank { "pak" } else satuanBahan
+            if (vm.kemasanAktif) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    listOf("pak", "dus", "karton", "partai", "renteng", "karung").forEach { k ->
+                        FilterChip(selected = vm.namaKemasan == k, onClick = { vm.namaKemasan = k }, label = { Text(k) })
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    KolomTeks("Jumlah ${vm.namaKemasan}", vm.jumlah, { vm.jumlah = it }, Modifier.weight(1f), desimal = true)
+                    KolomTeks(
+                        "Isi per ${vm.namaKemasan}", vm.isiKemasan, { vm.isiKemasan = it }, Modifier.weight(1f), desimal = true,
+                        keterangan = satuanBahan,
+                    )
+                }
+                vm.jumlahSatuan()?.let {
+                    Text("= ${formatJumlah(it)} $satuanBahan masuk ke stok", fontWeight = FontWeight.SemiBold)
+                }
+            } else {
+                KolomTeks(
+                    "Jumlah dibeli", vm.jumlah, { vm.jumlah = it }, desimal = true,
+                    keterangan = if (vm.kategori == Kategori.BAHAN && vm.nama.isNotBlank()) "Dalam $satuanBahan, mis. 1 karung = 50 kg" else null,
+                )
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = vm.pakaiTotal, onClick = { vm.pakaiTotal = true }, label = { Text("Harga total") })
                 FilterChip(selected = !vm.pakaiTotal, onClick = { vm.pakaiTotal = false }, label = { Text("Harga per $satuanTeks") })
@@ -159,7 +189,7 @@ fun FormPengeluaranScreen(
             KolomTeks("Catatan (opsional)", vm.catatan, { vm.catatan = it })
             Text("Total: ${formatRupiah(vm.total())}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             vm.hargaPerSatuan()?.let { h ->
-                Text("Harga per $satuanTeks: ${formatRupiah(h)}", style = MaterialTheme.typography.titleMedium)
+                Text("Harga per $satuanBahan: ${formatRupiah(h)}", style = MaterialTheme.typography.titleMedium)
             }
             vm.galat?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Button(onClick = { vm.simpan(onSelesai) }, modifier = Modifier.fillMaxWidth()) { Text("Simpan") }
