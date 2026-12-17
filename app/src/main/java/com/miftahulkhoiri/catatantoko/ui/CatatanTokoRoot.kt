@@ -31,6 +31,7 @@ import com.miftahulkhoiri.catatantoko.ui.screens.FormProduksiScreen
 import com.miftahulkhoiri.catatantoko.ui.screens.KasirScreen
 import com.miftahulkhoiri.catatantoko.ui.screens.LaporanScreen
 import com.miftahulkhoiri.catatantoko.ui.screens.PendapatanTotalScreen
+import com.miftahulkhoiri.catatantoko.ui.screens.RombongFormScreen
 import com.miftahulkhoiri.catatantoko.ui.screens.PengaturanScreen
 import com.miftahulkhoiri.catatantoko.ui.screens.ProdukScreen
 
@@ -86,6 +87,7 @@ fun CatatanTokoRoot() {
                 DaftarPenjualanScreen(
                     onBuka = { navController.navigate(RuteForm.jual(it)) },
                     onBukaTotal = { navController.navigate(RuteForm.pendapatan(it)) },
+                    onBukaRombong = { navController.navigate(RuteForm.rombong(it)) },
                 )
             }
             composable(Tujuan.Produksi.rute) { DaftarProduksiScreen(onBuka = { navController.navigate(RuteForm.produksi(it)) }) }
@@ -102,6 +104,7 @@ fun CatatanTokoRoot() {
                     onBahanBaru = { navController.navigate(RuteForm.bahan()) },
                 ) }
             composable(RuteForm.BELANJA, arguments = idArg) { FormPengeluaranScreen(onSelesai = kembali, onBarangBaru = barangBaru) }
+            composable(RuteForm.ROMBONG, arguments = idArg) { RombongFormScreen(onSelesai = kembali) }
             composable(RuteForm.PENDAPATAN, arguments = idArg) { PendapatanTotalScreen(onSelesai = kembali) }
             composable(RuteForm.JUAL, arguments = idArg) { KasirScreen(onSelesai = kembali, onProdukBaru = barangBaru) }
             composable(RuteForm.PENGATURAN) { PengaturanScreen(onKembali = kembali) }

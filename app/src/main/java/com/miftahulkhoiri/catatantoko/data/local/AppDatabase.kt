@@ -17,8 +17,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PengeluaranEntity::class,
         PenjualanEntity::class,
         PenjualanItemEntity::class,
+        JualanRombongEntity::class,
+        JualanRombongItemEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -27,6 +29,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun produksiDao(): ProduksiDao
     abstract fun pengeluaranDao(): PengeluaranDao
     abstract fun penjualanDao(): PenjualanDao
+    abstract fun rombongDao(): RombongDao
 
     companion object {
         private const val NAMA_DATABASE = "catatan_toko.db"
@@ -44,7 +47,7 @@ abstract class AppDatabase : RoomDatabase() {
                     // Versi 1-2 hanya APK uji coba awal, aman dibuat ulang.
                     // Mulai rilis v0.1 wajib memakai Migration.
                     .fallbackToDestructiveMigrationFrom(true, 1, 2)
-                    .addMigrations(MIGRASI_3_4, MIGRASI_4_5)
+                    .addMigrations(MIGRASI_3_4, MIGRASI_4_5, MIGRASI_5_6)
                     .build().also { instance = it }
             }
 
@@ -78,6 +81,27 @@ abstract class AppDatabase : RoomDatabase() {
         val MIGRASI_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `penjualan` ADD COLUMN `totalManual` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        /** v0.3 -> v0.4: jualan rombong (barang dibawa, sisa, setoran). */
+        val MIGRASI_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `jualan_rombong` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`tanggal` INTEGER NOT NULL, `rombong` TEXT NOT NULL, `selesai` INTEGER NOT NULL, " +
+                        "`setoran` INTEGER NOT NULL, `catatan` TEXT NOT NULL)",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_jualan_rombong_tanggal` ON `jualan_rombong` (`tanggal`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `jualan_rombong_item` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`jualanId` INTEGER NOT NULL, `barangId` INTEGER NOT NULL, `dibawa` REAL NOT NULL, " +
+                        "`sisa` REAL NOT NULL, `hargaJual` INTEGER NOT NULL, `hargaModal` INTEGER NOT NULL, " +
+                        "FOREIGN KEY(`jualanId`) REFERENCES `jualan_rombong`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , " +
+                        "FOREIGN KEY(`barangId`) REFERENCES `barang`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT )",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_jualan_rombong_item_jualanId` ON `jualan_rombong_item` (`jualanId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_jualan_rombong_item_barangId` ON `jualan_rombong_item` (`barangId`)")
             }
         }
 

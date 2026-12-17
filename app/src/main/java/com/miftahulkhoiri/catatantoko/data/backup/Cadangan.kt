@@ -5,6 +5,8 @@ import android.net.Uri
 import androidx.room.withTransaction
 import com.miftahulkhoiri.catatantoko.data.local.AppDatabase
 import com.miftahulkhoiri.catatantoko.data.local.BahanEntity
+import com.miftahulkhoiri.catatantoko.data.local.JualanRombongEntity
+import com.miftahulkhoiri.catatantoko.data.local.JualanRombongItemEntity
 import com.miftahulkhoiri.catatantoko.data.local.ProduksiBahanEntity
 import com.miftahulkhoiri.catatantoko.data.local.BarangEntity
 import com.miftahulkhoiri.catatantoko.data.local.PengeluaranEntity
@@ -33,6 +35,8 @@ class Cadangan(context: Context, private val pengaturan: Pengaturan) {
     suspend fun buat(tujuan: Uri): Ringkasan = withContext(Dispatchers.IO) {
         val barang = db.barangDao().semuaList()
         val bahan = db.bahanDao().semuaList()
+        val rombong = db.rombongDao().semuaList()
+        val rombongItem = db.rombongDao().semuaItemList()
         val produksiBahan = db.produksiDao().semuaBahanList()
         val produksi = db.produksiDao().semuaList()
         val biaya = db.produksiDao().semuaBiayaList()
@@ -57,6 +61,14 @@ class Cadangan(context: Context, private val pengaturan: Pengaturan) {
             .put("bahan", JSONArray(bahan.map {
                 JSONObject().put("id", it.id).put("nama", it.nama).put("satuan", it.satuan)
                     .put("hargaTerakhir", it.hargaTerakhir).put("stokAwal", it.stokAwal).put("dibuatPada", it.dibuatPada)
+            }))
+            .put("rombong", JSONArray(rombong.map {
+                JSONObject().put("id", it.id).put("tanggal", it.tanggal).put("rombong", it.rombong)
+                    .put("selesai", it.selesai).put("setoran", it.setoran).put("catatan", it.catatan)
+            }))
+            .put("rombongItem", JSONArray(rombongItem.map {
+                JSONObject().put("id", it.id).put("jualanId", it.jualanId).put("barangId", it.barangId)
+                    .put("dibawa", it.dibawa).put("sisa", it.sisa).put("hargaJual", it.hargaJual).put("hargaModal", it.hargaModal)
             }))
             .put("produksiBahan", JSONArray(produksiBahan.map {
                 JSONObject().put("id", it.id).put("produksiId", it.produksiId).put("bahanId", it.bahanId ?: JSONObject.NULL)
@@ -122,6 +134,19 @@ class Cadangan(context: Context, private val pengaturan: Pengaturan) {
                 bahanId = if (!it.has("bahanId") || it.isNull("bahanId")) null else it.getLong("bahanId"),
             )
         }
+        val rombong = arr("rombong").map {
+            JualanRombongEntity(
+                id = it.getLong("id"), tanggal = it.getLong("tanggal"), rombong = it.optString("rombong", "Rombong 1"),
+                selesai = it.optBoolean("selesai"), setoran = it.optLong("setoran"), catatan = it.optString("catatan"),
+            )
+        }
+        val rombongItem = arr("rombongItem").map {
+            JualanRombongItemEntity(
+                id = it.getLong("id"), jualanId = it.getLong("jualanId"), barangId = it.getLong("barangId"),
+                dibawa = it.optDouble("dibawa", 0.0), sisa = it.optDouble("sisa", 0.0),
+                hargaJual = it.optLong("hargaJual"), hargaModal = it.optLong("hargaModal"),
+            )
+        }
         val bahan = arr("bahan").map {
             BahanEntity(
                 id = it.getLong("id"), nama = it.getString("nama"), satuan = it.optString("satuan", "pcs"),
@@ -144,6 +169,8 @@ class Cadangan(context: Context, private val pengaturan: Pengaturan) {
         db.withTransaction {
             // Hapus dari anak ke induk supaya relasi tetap aman.
             db.openHelper.writableDatabase.apply {
+                execSQL("DELETE FROM jualan_rombong_item")
+                execSQL("DELETE FROM jualan_rombong")
                 execSQL("DELETE FROM penjualan_item")
                 execSQL("DELETE FROM penjualan")
                 execSQL("DELETE FROM pengeluaran")
@@ -161,6 +188,8 @@ class Cadangan(context: Context, private val pengaturan: Pengaturan) {
             db.pengeluaranDao().tambahSemua(pengeluaran)
             db.penjualanDao().tambahSemua(nota)
             db.penjualanDao().tambahItem(item)
+            db.rombongDao().tambahSemua(rombong)
+            db.rombongDao().tambahItem(rombongItem)
             // Backup dari versi lama belum punya daftar bahan: buat dari catatan belanja bahan.
             if (!json.has("bahan")) AppDatabase.isiBahanDariBelanja(db.openHelper.writableDatabase)
         }
@@ -171,6 +200,6 @@ class Cadangan(context: Context, private val pengaturan: Pengaturan) {
     }
 
     companion object {
-        const val FORMAT_VERSI = 3
+        const val FORMAT_VERSI = 4
     }
 }

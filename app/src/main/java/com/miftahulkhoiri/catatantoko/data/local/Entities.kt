@@ -223,3 +223,57 @@ data class PenjualanPerProduk(
 }
 
 data class TotalKategori(val kategori: String, val total: Long)
+
+/**
+ * Satu kali jualan keliling (rombong/gerobak) dalam sehari.
+ * Berangkat: barang yang dibawa. Pulang: sisa (kembali ke stok) dan uang setoran.
+ */
+@Entity(tableName = "jualan_rombong", indices = [Index("tanggal")])
+data class JualanRombongEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val tanggal: Long,
+    /** Nama rombong atau penjual, mis. "Rombong 1" / "Pak Budi". */
+    val rombong: String,
+    /** true jika sudah pulang dan setor uang. */
+    val selesai: Boolean = false,
+    val setoran: Long = 0,
+    val catatan: String = "",
+)
+
+@Entity(
+    tableName = "jualan_rombong_item",
+    foreignKeys = [
+        ForeignKey(JualanRombongEntity::class, ["id"], ["jualanId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(BarangEntity::class, ["id"], ["barangId"], onDelete = ForeignKey.RESTRICT),
+    ],
+    indices = [Index("jualanId"), Index("barangId")],
+)
+data class JualanRombongItemEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val jualanId: Long,
+    val barangId: Long,
+    val dibawa: Double,
+    /** Sisa saat pulang; kembali ke stok. */
+    val sisa: Double = 0.0,
+    /** Harga jual & modal per satuan saat berangkat. */
+    val hargaJual: Long,
+    val hargaModal: Long,
+) {
+    val terjual: Double get() = (dibawa - sisa).coerceAtLeast(0.0)
+}
+
+data class RombongRingkas(
+    val id: Long,
+    val tanggal: Long,
+    val rombong: String,
+    val selesai: Boolean,
+    val setoran: Long,
+    val catatan: String,
+    val rincian: String,
+    /** Nilai barang terjual menurut harga jual. */
+    val nilaiJual: Long,
+    /** Modal barang terjual. */
+    val modalTerjual: Long,
+) {
+    val untung: Long get() = setoran - modalTerjual
+}

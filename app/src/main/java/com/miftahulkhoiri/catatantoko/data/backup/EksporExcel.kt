@@ -40,6 +40,8 @@ class EksporExcel(context: Context) {
         val biaya = db.produksiDao().semuaBiayaList().groupBy { it.produksiId }
         val pakaiBahan = db.produksiDao().semuaBahanList().groupBy { it.produksiId }
         val bahan = db.bahanDao().semuaDenganStok().first()
+        val rombong = db.rombongDao().semuaList().sortedBy { it.tanggal }
+        val rombongItem = db.rombongDao().semuaItemList().groupBy { it.jualanId }
         val pengeluaran = db.pengeluaranDao().semuaList().sortedBy { it.tanggal }
         val nota = db.penjualanDao().semuaList().associateBy { it.id }
         val item = db.penjualanDao().semuaItemList().sortedBy { nota[it.penjualanId]?.tanggal ?: 0 }
@@ -97,6 +99,21 @@ class EksporExcel(context: Context) {
             },
         )
 
+        val lembarRombong = Lembar(
+            "Jualan Rombong",
+            listOf("Tanggal", "Jam", "Rombong", "Produk", "Dibawa", "Sisa", "Terjual", "Satuan", "Harga jual", "Modal", "Status", "Setoran"),
+            rombong.flatMap { r ->
+                val isi = rombongItem[r.id].orEmpty()
+                isi.mapIndexed { idx, it ->
+                    val b = namaBarang[it.barangId]
+                    listOf<Any?>(
+                        tgl(r.tanggal), jam(r.tanggal), r.rombong, b?.nama, it.dibawa, it.sisa, it.terjual, b?.satuan,
+                        it.hargaJual, it.hargaModal, if (r.selesai) "Selesai" else "Masih jualan",
+                        if (idx == 0 && r.selesai) r.setoran else null,
+                    )
+                }
+            },
+        )
         val lembarBahan = Lembar(
             "Stok Bahan",
             listOf("Nama", "Satuan", "Harga terbaru", "Stok awal", "Dibeli", "Dipakai", "Sisa"),
@@ -109,6 +126,10 @@ class EksporExcel(context: Context) {
         val pendapatan = item.groupBy { bulan(nota[it.penjualanId]?.tanggal ?: 0) }
             .mapValues { (_, v) -> v.sumOf { Math.round(it.jumlah * it.hargaSatuan) } }
             .toMutableMap()
+        rombong.filter { it.selesai }.forEach { r ->
+            val m = bulan(r.tanggal)
+            pendapatan[m] = (pendapatan[m] ?: 0L) + r.setoran
+        }
         nota.values.filter { it.totalManual > 0 }.forEach { n ->
             val m = bulan(n.tanggal)
             pendapatan[m] = (pendapatan[m] ?: 0L) + n.totalManual
@@ -129,7 +150,7 @@ class EksporExcel(context: Context) {
         )
 
         val keluar = app.contentResolver.openOutputStream(tujuan, "wt") ?: error("Tidak bisa menulis ke lokasi yang dipilih")
-        keluar.use { tulisXlsx(it, listOf(lembarRingkas, lembarJual, lembarProduksi, lembarBelanja, lembarBahan, lembarProduk)) }
+        keluar.use { tulisXlsx(it, listOf(lembarRingkas, lembarRombong, lembarJual, lembarProduksi, lembarBelanja, lembarBahan, lembarProduk)) }
     }
 
     private fun tulisXlsx(out: OutputStream, lembar: List<Lembar>) {

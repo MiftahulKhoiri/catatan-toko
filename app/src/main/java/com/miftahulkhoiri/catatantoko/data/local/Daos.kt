@@ -11,7 +11,8 @@ private const val STOK_SQL = """
     (b.stokAwal
      + COALESCE((SELECT SUM(hasil) FROM produksi WHERE barangId = b.id), 0)
      + COALESCE((SELECT SUM(jumlah) FROM pengeluaran WHERE barangId = b.id), 0)
-     - COALESCE((SELECT SUM(jumlah) FROM penjualan_item WHERE barangId = b.id), 0))
+     - COALESCE((SELECT SUM(jumlah) FROM penjualan_item WHERE barangId = b.id), 0)
+     - COALESCE((SELECT SUM(MAX(dibawa - sisa, 0)) FROM jualan_rombong_item WHERE barangId = b.id), 0))
 """
 
 @Dao
@@ -28,7 +29,8 @@ interface BarangDao {
     @Query(
         "SELECT (SELECT COUNT(*) FROM produksi WHERE barangId = :id) + " +
             "(SELECT COUNT(*) FROM pengeluaran WHERE barangId = :id) + " +
-            "(SELECT COUNT(*) FROM penjualan_item WHERE barangId = :id)",
+            "(SELECT COUNT(*) FROM penjualan_item WHERE barangId = :id) + " +
+            "(SELECT COUNT(*) FROM jualan_rombong_item WHERE barangId = :id)",
     )
     suspend fun jumlahTransaksi(id: Long): Int
 
@@ -190,6 +192,8 @@ interface PenjualanDao {
                 WHERE n.tanggal >= :dari AND n.tanggal < :sampai)
              + (SELECT COALESCE(SUM(totalManual), 0) FROM penjualan
                 WHERE tanggal >= :dari AND tanggal < :sampai)
+             + (SELECT COALESCE(SUM(setoran), 0) FROM jualan_rombong
+                WHERE selesai = 1 AND tanggal >= :dari AND tanggal < :sampai)
         """,
     )
     fun totalPendapatan(dari: Long, sampai: Long): Flow<Long>
@@ -217,5 +221,43 @@ interface PenjualanDao {
     @Insert suspend fun tambahItem(list: List<PenjualanItemEntity>)
 
     @Query("DELETE FROM penjualan_item WHERE penjualanId = :id")
+    suspend fun hapusItem(id: Long)
+}
+
+@Dao
+interface RombongDao {
+    @Query(
+        """
+        SELECT r.id, r.tanggal, r.rombong, r.selesai, r.setoran, r.catatan,
+               COALESCE(GROUP_CONCAT(printf('%g', i.dibawa) || ' ' || b.nama, ', '), '') AS rincian,
+               COALESCE(SUM(CAST(ROUND(MAX(i.dibawa - i.sisa, 0) * i.hargaJual) AS INTEGER)), 0) AS nilaiJual,
+               COALESCE(SUM(CAST(ROUND(MAX(i.dibawa - i.sisa, 0) * i.hargaModal) AS INTEGER)), 0) AS modalTerjual
+        FROM jualan_rombong r
+        LEFT JOIN jualan_rombong_item i ON i.jualanId = r.id
+        LEFT JOIN barang b ON b.id = i.barangId
+        GROUP BY r.id
+        ORDER BY r.selesai ASC, r.tanggal DESC, r.id DESC
+        """,
+    )
+    fun semua(): Flow<List<RombongRingkas>>
+
+    @Query("SELECT * FROM jualan_rombong WHERE id = :id")
+    suspend fun cari(id: Long): JualanRombongEntity?
+
+    @Query("SELECT * FROM jualan_rombong_item WHERE jualanId = :id ORDER BY id")
+    suspend fun item(id: Long): List<JualanRombongItemEntity>
+
+    @Query("SELECT DISTINCT rombong FROM jualan_rombong ORDER BY rombong COLLATE NOCASE")
+    suspend fun namaRombong(): List<String>
+
+    @Query("SELECT * FROM jualan_rombong") suspend fun semuaList(): List<JualanRombongEntity>
+    @Query("SELECT * FROM jualan_rombong_item") suspend fun semuaItemList(): List<JualanRombongItemEntity>
+    @Insert suspend fun tambahSemua(list: List<JualanRombongEntity>)
+    @Insert suspend fun tambah(r: JualanRombongEntity): Long
+    @Update suspend fun ubah(r: JualanRombongEntity)
+    @Delete suspend fun hapus(r: JualanRombongEntity)
+    @Insert suspend fun tambahItem(list: List<JualanRombongItemEntity>)
+
+    @Query("DELETE FROM jualan_rombong_item WHERE jualanId = :id")
     suspend fun hapusItem(id: Long)
 }

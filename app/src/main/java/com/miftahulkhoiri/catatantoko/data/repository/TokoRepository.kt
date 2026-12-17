@@ -25,6 +25,7 @@ class TokoRepository(private val db: AppDatabase) {
     private val produksiDao = db.produksiDao()
     private val pengeluaranDao = db.pengeluaranDao()
     private val penjualanDao = db.penjualanDao()
+    private val rombongDao = db.rombongDao()
 
     // ---- Barang ----
     fun semuaBarang(): Flow<List<BarangDenganStok>> = barangDao.semuaDenganStok()
@@ -154,6 +155,28 @@ class TokoRepository(private val db: AppDatabase) {
 
     suspend fun hapusNota(id: Long) {
         penjualanDao.cari(id)?.let { penjualanDao.hapus(it) }
+    }
+
+    // ---- Jualan rombong ----
+    fun semuaRombong() = rombongDao.semua()
+    suspend fun cariRombong(id: Long) = rombongDao.cari(id)
+    suspend fun itemRombong(id: Long) = rombongDao.item(id)
+    suspend fun namaRombong() = rombongDao.namaRombong()
+
+    suspend fun simpanRombong(r: com.miftahulkhoiri.catatantoko.data.local.JualanRombongEntity,
+                              item: List<com.miftahulkhoiri.catatantoko.data.local.JualanRombongItemEntity>): Long =
+        db.withTransaction {
+            val id = if (r.id == 0L) rombongDao.tambah(r) else { rombongDao.ubah(r); r.id }
+            rombongDao.hapusItem(id)
+            rombongDao.tambahItem(item.map { it.copy(id = 0, jualanId = id) })
+            id
+        }
+
+    suspend fun hapusRombong(id: Long) {
+        db.withTransaction {
+            rombongDao.hapusItem(id)
+            rombongDao.cari(id)?.let { rombongDao.hapus(it) }
+        }
     }
 
     fun totalPendapatan(dari: Long, sampai: Long) = penjualanDao.totalPendapatan(dari, sampai)
