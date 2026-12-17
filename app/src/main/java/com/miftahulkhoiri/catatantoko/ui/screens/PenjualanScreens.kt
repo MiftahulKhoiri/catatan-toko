@@ -41,37 +41,117 @@ import com.miftahulkhoiri.catatantoko.ui.PabrikVM
 import com.miftahulkhoiri.catatantoko.ui.formatJumlah
 import com.miftahulkhoiri.catatantoko.ui.formatRupiah
 import com.miftahulkhoiri.catatantoko.ui.formatWaktu
+import com.miftahulkhoiri.catatantoko.ui.PendapatanTotalViewModel
+import com.miftahulkhoiri.catatantoko.ui.parseHarga
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.outlined.Edit
 
 @Composable
-fun DaftarPenjualanScreen(onBuka: (Long) -> Unit, vm: NotaListViewModel = viewModel(factory = PabrikVM.semua)) {
+fun DaftarPenjualanScreen(
+    onBuka: (Long) -> Unit,
+    onBukaTotal: (Long) -> Unit,
+    vm: NotaListViewModel = viewModel(factory = PabrikVM.semua)) {
     val daftar by vm.daftar.collectAsState()
+    val hariIni by vm.hariIni.collectAsState()
     Scaffold(
         topBar = { BilahAtas("Penjualan") },
-        floatingActionButton = { TombolCatat("Jual") { onBuka(0) } },
+        floatingActionButton = {
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                SmallExtendedFab("Catat total") { onBukaTotal(0) }
+                TombolCatat("Jual") { onBuka(0) }
+            }
+        },
     ) { padding ->
         val list = daftar ?: return@Scaffold
+        Column(Modifier.padding(padding).fillMaxSize()) {
+        Surface(
+            color = MaterialTheme.colorScheme.primaryContainer,
+            shape = MaterialTheme.shapes.large,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        ) {
+            Column(Modifier.padding(16.dp)) {
+                Text("Pendapatan hari ini", style = MaterialTheme.typography.labelLarge)
+                Text(
+                    formatRupiah(hariIni.first),
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text("${hariIni.second} catatan penjualan", style = MaterialTheme.typography.bodySmall)
+            }
+        }
         if (list.isEmpty()) {
             LayarKosong(
-                "Belum ada penjualan.\nKetuk \"Jual\", pilih barang yang dibeli pembeli, lalu simpan.",
-                Modifier.padding(padding),
+                "Belum ada penjualan.\nKetuk \"Jual\" untuk mencatat per pembeli (stok berkurang otomatis), " +
+                    "atau \"Catat total\" untuk langsung mengetik total uang yang didapat.",
             )
-            return@Scaffold
+            return@Column
         }
-        LazyColumn(Modifier.padding(padding), contentPadding = PaddingValues(bottom = 88.dp)) {
+        LazyColumn(contentPadding = PaddingValues(bottom = 88.dp)) {
             items(list, key = { it.id }) { n ->
                 ListItem(
-                    headlineContent = { Text(n.rincian.ifBlank { "(kosong)" }) },
+                    headlineContent = { Text(if (n.hanyaTotal) "Total pendapatan" else n.rincian.ifBlank { "(kosong)" }) },
                     supportingContent = {
                         Text(formatWaktu(n.tanggal) + if (n.catatan.isNotBlank()) "\n${n.catatan}" else "")
                     },
                     trailingContent = {
                         Text("+" + formatRupiah(n.total), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
                     },
-                    modifier = Modifier.clickable { onBuka(n.id) },
+                    modifier = Modifier.clickable { if (n.hanyaTotal) onBukaTotal(n.id) else onBuka(n.id) },
                 )
                 HorizontalDivider()
             }
         }
+        }
+    }
+}
+
+@Composable
+private fun SmallExtendedFab(teks: String, onClick: () -> Unit) {
+    androidx.compose.material3.ExtendedFloatingActionButton(
+        onClick = onClick,
+        icon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
+        text = { Text(teks) },
+        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+    )
+}
+
+/** Catat total pendapatan tanpa memilih barang. */
+@Composable
+fun PendapatanTotalScreen(onSelesai: () -> Unit, vm: PendapatanTotalViewModel = viewModel(factory = PabrikVM.semua)) {
+    var tanyaHapus by remember { mutableStateOf(false) }
+    Scaffold(
+        topBar = {
+            BilahAtas(
+                if (vm.baru) "Catat total pendapatan" else "Ubah total pendapatan",
+                onKembali = onSelesai,
+                onHapus = if (vm.baru) null else ({ tanyaHapus = true }),
+            )
+        },
+    ) { padding ->
+        Column(
+            Modifier.padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                "Ketik total uang hasil jualan, mis. hasil sehari. Cara ini tidak mengurangi stok barang. " +
+                    "Kalau ingin stok berkurang otomatis, pakai tombol \"Jual\".",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            KolomTanggal(vm.tanggal) { vm.tanggal = it }
+            KolomTeks("Total uang didapat", vm.jumlah, { vm.jumlah = it }, angka = true, awalan = "Rp ")
+            parseHarga(vm.jumlah)?.let {
+                Text(formatRupiah(it), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            }
+            KolomTeks("Catatan (opsional)", vm.catatan, { vm.catatan = it })
+            vm.galat?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            Button(onClick = { vm.simpan(onSelesai) }, modifier = Modifier.fillMaxWidth()) { Text("Simpan") }
+        }
+    }
+    if (tanyaHapus) {
+        DialogKonfirmasiHapus("Catatan pendapatan ini akan dihapus.", onYa = { vm.hapus(onSelesai) }, onTutup = { tanyaHapus = false })
     }
 }
 

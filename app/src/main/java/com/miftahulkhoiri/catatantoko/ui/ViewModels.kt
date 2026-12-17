@@ -65,6 +65,7 @@ object PabrikVM {
         initializer { PengeluaranListViewModel(toko) }
         initializer { PengeluaranFormViewModel(createSavedStateHandle(), toko) }
         initializer { NotaListViewModel(toko) }
+        initializer { PendapatanTotalViewModel(createSavedStateHandle(), toko) }
         initializer { KasirViewModel(createSavedStateHandle(), toko, pengaturan) }
         initializer { LaporanViewModel(toko, pengaturan) }
         initializer { PengaturanViewModel(pengaturan, app.container.pembaru, app.container.cadangan, app.container.eksporExcel) }
@@ -470,6 +471,48 @@ class PengeluaranFormViewModel(savedState: SavedStateHandle, private val toko: T
 
 class NotaListViewModel(toko: TokoRepository) : ViewModel() {
     val daftar: StateFlow<List<NotaRingkas>?> = toko.semuaNota().keState(this, null)
+    private val hari = rentangHariIni()
+    /** Total pendapatan & jumlah nota hari ini. */
+    val hariIni: StateFlow<Pair<Long, Int>> = toko.semuaNota().map { semua ->
+        val ini = semua.filter { it.tanggal >= hari.dari && it.tanggal < hari.sampai }
+        ini.sumOf { it.total } to ini.size
+    }.keState(this, 0L to 0)
+}
+
+/** Catat total pendapatan (mis. sehari) tanpa rincian barang. */
+class PendapatanTotalViewModel(savedState: SavedStateHandle, private val toko: TokoRepository) : ViewModel() {
+    val id = savedState.idArg()
+    val baru get() = id == 0L
+
+    var tanggal by mutableStateOf(System.currentTimeMillis())
+    var jumlah by mutableStateOf("")
+    var catatan by mutableStateOf("")
+    var galat by mutableStateOf<String?>(null)
+    private var sibuk = false
+
+    init {
+        if (!baru) viewModelScope.launch {
+            toko.cariNota(id)?.let { n ->
+                tanggal = n.tanggal; catatan = n.catatan
+                jumlah = n.totalManual.takeIf { it > 0 }?.toString() ?: ""
+            }
+        }
+    }
+
+    fun simpan(selesai: () -> Unit) {
+        val j = parseHarga(jumlah)
+        if (j == null || j <= 0) { galat = "Isi jumlah uang yang didapat"; return }
+        if (sibuk) return
+        sibuk = true
+        viewModelScope.launch {
+            toko.simpanNota(PenjualanEntity(id, tanggal, catatan.trim(), totalManual = j), emptyList())
+            selesai()
+        }
+    }
+
+    fun hapus(selesai: () -> Unit) {
+        viewModelScope.launch { toko.hapusNota(id); selesai() }
+    }
 }
 
 class KasirViewModel(

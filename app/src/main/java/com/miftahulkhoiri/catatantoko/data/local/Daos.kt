@@ -165,8 +165,8 @@ interface PengeluaranDao {
 interface PenjualanDao {
     @Query(
         """
-        SELECT n.id, n.tanggal, n.catatan,
-               COALESCE(SUM(CAST(ROUND(i.jumlah * i.hargaSatuan) AS INTEGER)), 0) AS total,
+        SELECT n.id, n.tanggal, n.catatan, n.totalManual,
+               COALESCE(SUM(CAST(ROUND(i.jumlah * i.hargaSatuan) AS INTEGER)), 0) + n.totalManual AS total,
                COALESCE(GROUP_CONCAT(printf('%g', i.jumlah) || ' ' || b.nama, ', '), '') AS rincian
         FROM penjualan n
         LEFT JOIN penjualan_item i ON i.penjualanId = n.id
@@ -185,9 +185,11 @@ interface PenjualanDao {
 
     @Query(
         """
-        SELECT COALESCE(SUM(CAST(ROUND(i.jumlah * i.hargaSatuan) AS INTEGER)), 0)
-        FROM penjualan_item i JOIN penjualan n ON n.id = i.penjualanId
-        WHERE n.tanggal >= :dari AND n.tanggal < :sampai
+        SELECT (SELECT COALESCE(SUM(CAST(ROUND(i.jumlah * i.hargaSatuan) AS INTEGER)), 0)
+                FROM penjualan_item i JOIN penjualan n ON n.id = i.penjualanId
+                WHERE n.tanggal >= :dari AND n.tanggal < :sampai)
+             + (SELECT COALESCE(SUM(totalManual), 0) FROM penjualan
+                WHERE tanggal >= :dari AND tanggal < :sampai)
         """,
     )
     fun totalPendapatan(dari: Long, sampai: Long): Flow<Long>

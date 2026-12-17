@@ -180,6 +180,8 @@ data class PenjualanEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val tanggal: Long,
     val catatan: String = "",
+    /** > 0 untuk catatan "total pendapatan" tanpa rincian barang (stok tidak berubah). */
+    val totalManual: Long = 0,
 )
 
 @Entity(
@@ -204,7 +206,10 @@ data class NotaRingkas(
     val total: Long,
     val rincian: String,
     val catatan: String,
-)
+    val totalManual: Long = 0,
+) {
+    val hanyaTotal: Boolean get() = totalManual > 0 && rincian.isBlank()
+}
 
 data class PenjualanPerProduk(
     val barangId: Long,

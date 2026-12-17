@@ -28,6 +28,7 @@ object RuteForm {
     const val PRODUKSI = "produksi_form?id={id}"
     const val BELANJA = "belanja_form?id={id}"
     const val JUAL = "jual_form?id={id}"
+    const val PENDAPATAN = "pendapatan_form?id={id}"
     const val PENGATURAN = "pengaturan"
 
     fun barang(id: Long = 0) = "barang_form?id=$id"
@@ -35,4 +36,5 @@ object RuteForm {
     fun produksi(id: Long = 0) = "produksi_form?id=$id"
     fun belanja(id: Long = 0) = "belanja_form?id=$id"
     fun jual(id: Long = 0) = "jual_form?id=$id"
+    fun pendapatan(id: Long = 0) = "pendapatan_form?id=$id"
 }

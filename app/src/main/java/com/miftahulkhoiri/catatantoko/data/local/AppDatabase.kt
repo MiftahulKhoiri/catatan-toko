@@ -18,7 +18,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PenjualanEntity::class,
         PenjualanItemEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -44,7 +44,7 @@ abstract class AppDatabase : RoomDatabase() {
                     // Versi 1-2 hanya APK uji coba awal, aman dibuat ulang.
                     // Mulai rilis v0.1 wajib memakai Migration.
                     .fallbackToDestructiveMigrationFrom(true, 1, 2)
-                    .addMigrations(MIGRASI_3_4)
+                    .addMigrations(MIGRASI_3_4, MIGRASI_4_5)
                     .build().also { instance = it }
             }
 
@@ -71,6 +71,13 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_pengeluaran_bahanId` ON `pengeluaran` (`bahanId`)")
 
                 isiBahanDariBelanja(db)
+            }
+        }
+
+        /** v0.2.x -> v0.3: catatan total pendapatan harian tanpa rincian barang. */
+        val MIGRASI_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `penjualan` ADD COLUMN `totalManual` INTEGER NOT NULL DEFAULT 0")
             }
         }
 
