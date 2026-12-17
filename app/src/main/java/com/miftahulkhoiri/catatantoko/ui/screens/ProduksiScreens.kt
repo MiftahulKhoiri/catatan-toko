@@ -72,7 +72,13 @@ fun DaftarProduksiScreen(onBuka: (Long) -> Unit, vm: ProduksiListViewModel = vie
         LazyColumn(Modifier.padding(padding), contentPadding = PaddingValues(bottom = 88.dp)) {
             items(list, key = { it.id }) { p ->
                 ListItem(
-                    headlineContent = { Text("${p.namaBarang} · ${formatJumlah(p.hasil)} ${p.satuan}") },
+                    headlineContent = {
+                        Text(
+                            if (p.draft) "${p.namaBarang} · BELUM SELESAI" else "${p.namaBarang} · ${formatJumlah(p.hasil)} ${p.satuan}",
+                            fontWeight = if (p.draft) FontWeight.Bold else null,
+                            color = if (p.draft) MaterialTheme.colorScheme.tertiary else androidx.compose.ui.graphics.Color.Unspecified,
+                        )
+                    },
                     supportingContent = {
                         Text(
                             buildString {
@@ -213,7 +219,13 @@ fun FormProduksiScreen(
             }
             KolomTeks("Catatan (opsional)", vm.catatan, { vm.catatan = it })
             vm.galat?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            Button(onClick = { vm.simpan(onSelesai) }, modifier = Modifier.fillMaxWidth()) { Text("Simpan") }
+            if (vm.draft) {
+                Petunjuk("Catatan ini belum selesai, jadi belum dihitung ke stok dan modal. Lengkapi lalu ketuk \"Simpan, sudah selesai\".")
+            }
+            Button(onClick = { vm.simpan(onSelesai) }, modifier = Modifier.fillMaxWidth()) { Text("Simpan, sudah selesai") }
+            OutlinedButton(onClick = { vm.simpan(onSelesai, simpanDulu = true) }, modifier = Modifier.fillMaxWidth()) {
+                Text("Simpan dulu, lanjut nanti")
+            }
         }
     }
 

@@ -20,7 +20,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         JualanRombongEntity::class,
         JualanRombongItemEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -47,7 +47,7 @@ abstract class AppDatabase : RoomDatabase() {
                     // Versi 1-2 hanya APK uji coba awal, aman dibuat ulang.
                     // Mulai rilis v0.1 wajib memakai Migration.
                     .fallbackToDestructiveMigrationFrom(true, 1, 2)
-                    .addMigrations(MIGRASI_3_4, MIGRASI_4_5, MIGRASI_5_6)
+                    .addMigrations(MIGRASI_3_4, MIGRASI_4_5, MIGRASI_5_6, MIGRASI_6_7)
                     .build().also { instance = it }
             }
 
@@ -102,6 +102,13 @@ abstract class AppDatabase : RoomDatabase() {
                 )
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_jualan_rombong_item_jualanId` ON `jualan_rombong_item` (`jualanId`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_jualan_rombong_item_barangId` ON `jualan_rombong_item` (`barangId`)")
+            }
+        }
+
+        /** v0.4 -> v0.5: produksi bisa disimpan dulu (belum selesai). */
+        val MIGRASI_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `produksi` ADD COLUMN `draft` INTEGER NOT NULL DEFAULT 0")
             }
         }
 

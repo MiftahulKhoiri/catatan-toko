@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.Flow
 
 private const val STOK_SQL = """
     (b.stokAwal
-     + COALESCE((SELECT SUM(hasil) FROM produksi WHERE barangId = b.id), 0)
+     + COALESCE((SELECT SUM(hasil) FROM produksi WHERE barangId = b.id AND draft = 0), 0)
      + COALESCE((SELECT SUM(jumlah) FROM pengeluaran WHERE barangId = b.id), 0)
      - COALESCE((SELECT SUM(jumlah) FROM penjualan_item WHERE barangId = b.id), 0)
      - COALESCE((SELECT SUM(MAX(dibawa - sisa, 0)) FROM jualan_rombong_item WHERE barangId = b.id), 0))
@@ -45,7 +45,8 @@ interface BarangDao {
 }
 
 private const val DIBELI_SQL = "COALESCE((SELECT SUM(jumlah) FROM pengeluaran WHERE bahanId = h.id), 0)"
-private const val DIPAKAI_SQL = "COALESCE((SELECT SUM(jumlah) FROM produksi_bahan WHERE bahanId = h.id), 0)"
+private const val DIPAKAI_SQL = "COALESCE((SELECT SUM(pb.jumlah) FROM produksi_bahan pb " +
+    "JOIN produksi p ON p.id = pb.produksiId WHERE pb.bahanId = h.id AND p.draft = 0), 0)"
 
 @Dao
 interface BahanDao {
@@ -91,12 +92,12 @@ interface BahanDao {
 interface ProduksiDao {
     @Query(
         """
-        SELECT p.id, p.tanggal, p.barangId, b.nama AS namaBarang, b.satuan, p.hasil, p.catatan,
+        SELECT p.id, p.tanggal, p.barangId, b.nama AS namaBarang, b.satuan, p.hasil, p.catatan, p.draft,
                COALESCE((SELECT SUM(biaya) FROM produksi_biaya WHERE produksiId = p.id), 0) AS totalBiaya,
                COALESCE((SELECT SUM(CAST(ROUND(jumlah * hargaSatuan) AS INTEGER)) FROM produksi_bahan WHERE produksiId = p.id), 0) AS biayaBahan,
                COALESCE((SELECT GROUP_CONCAT(nama, ', ') FROM produksi_bahan WHERE produksiId = p.id), '') AS rincianBahan
         FROM produksi p JOIN barang b ON b.id = p.barangId
-        ORDER BY p.tanggal DESC, p.id DESC
+        ORDER BY p.draft DESC, p.tanggal DESC, p.id DESC
         """,
     )
     fun semua(): Flow<List<ProduksiRingkas>>
@@ -104,7 +105,7 @@ interface ProduksiDao {
     @Query("SELECT * FROM produksi WHERE id = :id")
     suspend fun cari(id: Long): ProduksiEntity?
 
-    @Query("SELECT * FROM produksi WHERE barangId = :barangId ORDER BY tanggal DESC, id DESC LIMIT 1")
+    @Query("SELECT * FROM produksi WHERE barangId = :barangId AND draft = 0 ORDER BY tanggal DESC, id DESC LIMIT 1")
     suspend fun terakhirUntuk(barangId: Long): ProduksiEntity?
 
     @Query("SELECT * FROM produksi_biaya WHERE produksiId = :produksiId ORDER BY id")
@@ -114,7 +115,7 @@ interface ProduksiDao {
         """
         SELECT COALESCE(SUM(pb.biaya), 0) FROM produksi_biaya pb
         JOIN produksi p ON p.id = pb.produksiId
-        WHERE p.tanggal >= :dari AND p.tanggal < :sampai
+        WHERE p.draft = 0 AND p.tanggal >= :dari AND p.tanggal < :sampai
         """,
     )
     fun totalBiaya(dari: Long, sampai: Long): Flow<Long>
