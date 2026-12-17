@@ -53,7 +53,6 @@ Tanpa pengaturan apa pun, APK rilis ditandatangani dengan kunci debug yang berub
    | `KEYSTORE_BASE64`  | isi file `keystore.txt`               |
    | `KEYSTORE_PASSWORD`| kata sandi keystore                   |
    | `KEY_ALIAS`        | `catatantoko` (alias yang dipakai)    |
-   | `KEY_PASSWORD`     | kata sandi kunci (biasanya sama)      |
 
 Setelah secret diisi, semua rilis berikutnya memakai kunci yang sama sehingga aplikasi bisa diperbarui tanpa kehilangan data.
 
