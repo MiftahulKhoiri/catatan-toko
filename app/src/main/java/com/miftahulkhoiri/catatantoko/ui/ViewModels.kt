@@ -24,6 +24,9 @@ import com.miftahulkhoiri.catatantoko.data.update.Pembaru
 import com.miftahulkhoiri.catatantoko.data.local.BahanDenganStok
 import com.miftahulkhoiri.catatantoko.data.local.BahanEntity
 import com.miftahulkhoiri.catatantoko.data.local.BarangDenganStok
+import com.miftahulkhoiri.catatantoko.data.local.JualanRombongEntity
+import com.miftahulkhoiri.catatantoko.data.local.JualanRombongItemEntity
+import com.miftahulkhoiri.catatantoko.data.local.RombongRingkas
 import com.miftahulkhoiri.catatantoko.data.local.ProduksiBahanEntity
 import com.miftahulkhoiri.catatantoko.data.local.BarangEntity
 import com.miftahulkhoiri.catatantoko.data.local.Kategori
@@ -66,6 +69,7 @@ object PabrikVM {
         initializer { PengeluaranFormViewModel(createSavedStateHandle(), toko) }
         initializer { NotaListViewModel(toko) }
         initializer { PendapatanTotalViewModel(createSavedStateHandle(), toko) }
+        initializer { RombongFormViewModel(createSavedStateHandle(), toko) }
         initializer { KasirViewModel(createSavedStateHandle(), toko, pengaturan) }
         initializer { LaporanViewModel(toko, pengaturan) }
         initializer { PengaturanViewModel(pengaturan, app.container.pembaru, app.container.cadangan, app.container.eksporExcel) }
@@ -471,12 +475,108 @@ class PengeluaranFormViewModel(savedState: SavedStateHandle, private val toko: T
 
 class NotaListViewModel(toko: TokoRepository) : ViewModel() {
     val daftar: StateFlow<List<NotaRingkas>?> = toko.semuaNota().keState(this, null)
+    val rombong: StateFlow<List<RombongRingkas>> = toko.semuaRombong().keState(this, emptyList())
     private val hari = rentangHariIni()
-    /** Total pendapatan & jumlah nota hari ini. */
-    val hariIni: StateFlow<Pair<Long, Int>> = toko.semuaNota().map { semua ->
-        val ini = semua.filter { it.tanggal >= hari.dari && it.tanggal < hari.sampai }
-        ini.sumOf { it.total } to ini.size
+    /** Total pendapatan & jumlah catatan hari ini (nota + setoran rombong). */
+    val hariIni: StateFlow<Pair<Long, Int>> = combine(toko.semuaNota(), toko.semuaRombong()) { nota, rombong ->
+        fun ini(t: Long) = t >= hari.dari && t < hari.sampai
+        val n = nota.filter { ini(it.tanggal) }
+        val r = rombong.filter { it.selesai && ini(it.tanggal) }
+        (n.sumOf { it.total } + r.sumOf { it.setoran }) to (n.size + r.size)
     }.keState(this, 0L to 0)
+}
+
+/**
+ * Jualan rombong: berangkat (barang dibawa) lalu pulang (sisa + setoran).
+ * Terjual = dibawa - sisa; stok berkurang sebesar yang terjual (selama belum pulang: sebesar yang dibawa).
+ */
+class RombongFormViewModel(savedState: SavedStateHandle, private val toko: TokoRepository) : ViewModel() {
+    val id = savedState.idArg()
+    val baru get() = id == 0L
+
+    /** Produk yang dijual. */
+    val produk: StateFlow<List<BarangDenganStok>> =
+        toko.semuaBarang().map { semua -> semua.filter { it.barang.dijual } }.keState(this, emptyList())
+
+    var tanggal by mutableStateOf(System.currentTimeMillis())
+    var rombong by mutableStateOf("Rombong 1")
+    var setoran by mutableStateOf("")
+    var catatan by mutableStateOf("")
+    var selesai by mutableStateOf(false)
+        private set
+    var namaLain by mutableStateOf<List<String>>(emptyList())
+        private set
+    /** barangId -> teks jumlah dibawa / sisa. */
+    val dibawa = mutableStateMapOf<Long, String>()
+    val sisa = mutableStateMapOf<Long, String>()
+    private val hargaLama = mutableMapOf<Long, Pair<Long, Long>>()
+    private val terjualAsli = mutableMapOf<Long, Double>()
+    var galat by mutableStateOf<String?>(null)
+    private var sibuk = false
+
+    init {
+        viewModelScope.launch {
+            namaLain = toko.namaRombong()
+            if (baru) namaLain.firstOrNull()?.let { rombong = it }
+            else {
+                toko.cariRombong(id)?.let { r ->
+                    tanggal = r.tanggal; rombong = r.rombong; catatan = r.catatan; selesai = r.selesai
+                    setoran = r.setoran.takeIf { it > 0 }?.toString() ?: ""
+                }
+                toko.itemRombong(id).forEach {
+                    dibawa[it.barangId] = teksJumlah(it.dibawa)
+                    if (it.sisa > 0) sisa[it.barangId] = teksJumlah(it.sisa)
+                    hargaLama[it.barangId] = it.hargaJual to it.hargaModal
+                    terjualAsli[it.barangId] = (terjualAsli[it.barangId] ?: 0.0) + it.terjual
+                }
+            }
+        }
+    }
+
+    fun hargaJual(b: BarangDenganStok) = hargaLama[b.barang.id]?.first ?: b.barang.hargaJual
+    fun hargaModal(b: BarangDenganStok) = hargaLama[b.barang.id]?.second ?: b.barang.hargaModal
+
+    /** Stok di rumah yang bisa dibawa (stok sekarang + yang sudah dihitung keluar di catatan ini). */
+    fun stokTersedia(b: BarangDenganStok): Double = b.stok + (terjualAsli[b.barang.id] ?: 0.0)
+
+    private fun jml(t: String?): Double = t?.let { parseJumlah(it) } ?: 0.0
+    fun terjual(b: BarangDenganStok): Double = (jml(dibawa[b.barang.id]) - jml(sisa[b.barang.id])).coerceAtLeast(0.0)
+
+    fun nilaiJual(produk: List<BarangDenganStok>): Long = produk.sumOf { Math.round(terjual(it) * hargaJual(it)) }
+    fun modalTerjual(produk: List<BarangDenganStok>): Long = produk.sumOf { Math.round(terjual(it) * hargaModal(it)) }
+
+    fun simpan(produk: List<BarangDenganStok>, pulang: Boolean, selesaiCb: () -> Unit) {
+        val item = produk.mapNotNull { b ->
+            val bawa = jml(dibawa[b.barang.id])
+            if (bawa <= 0) return@mapNotNull null
+            JualanRombongItemEntity(
+                jualanId = id, barangId = b.barang.id, dibawa = bawa, sisa = jml(sisa[b.barang.id]),
+                hargaJual = hargaJual(b), hargaModal = hargaModal(b),
+            )
+        }
+        val setor = parseHarga(setoran) ?: 0
+        val lebih = item.firstOrNull { it.sisa > it.dibawa }
+        galat = when {
+            rombong.isBlank() -> "Isi nama rombong/penjual"
+            item.isEmpty() -> "Isi jumlah barang yang dibawa"
+            lebih != null -> "Sisa ${produk.first { it.barang.id == lebih.barangId }.barang.nama} lebih banyak dari yang dibawa"
+            pulang && setor <= 0 -> "Isi uang setoran dulu"
+            else -> null
+        }
+        if (galat != null || sibuk) return
+        sibuk = true
+        viewModelScope.launch {
+            toko.simpanRombong(
+                JualanRombongEntity(id, tanggal, rombong.trim(), selesai = pulang || selesai, setoran = setor, catatan = catatan.trim()),
+                item,
+            )
+            selesaiCb()
+        }
+    }
+
+    fun hapus(selesaiCb: () -> Unit) {
+        viewModelScope.launch { toko.hapusRombong(id); selesaiCb() }
+    }
 }
 
 /** Catat total pendapatan (mis. sehari) tanpa rincian barang. */

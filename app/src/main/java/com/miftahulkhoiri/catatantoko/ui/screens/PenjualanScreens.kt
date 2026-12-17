@@ -52,15 +52,18 @@ import androidx.compose.material.icons.outlined.Edit
 fun DaftarPenjualanScreen(
     onBuka: (Long) -> Unit,
     onBukaTotal: (Long) -> Unit,
+    onBukaRombong: (Long) -> Unit,
     vm: NotaListViewModel = viewModel(factory = PabrikVM.semua)) {
     val daftar by vm.daftar.collectAsState()
     val hariIni by vm.hariIni.collectAsState()
+    val rombong by vm.rombong.collectAsState()
     Scaffold(
         topBar = { BilahAtas("Penjualan") },
         floatingActionButton = {
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SmallExtendedFab("Catat total") { onBukaTotal(0) }
-                TombolCatat("Jual") { onBuka(0) }
+                SmallExtendedFab("Jual per pembeli") { onBuka(0) }
+                TombolCatat("Rombong berangkat") { onBukaRombong(0) }
             }
         },
     ) { padding ->
@@ -81,15 +84,37 @@ fun DaftarPenjualanScreen(
                 Text("${hariIni.second} catatan penjualan", style = MaterialTheme.typography.bodySmall)
             }
         }
-        if (list.isEmpty()) {
+        if (list.isEmpty() && rombong.isEmpty()) {
             LayarKosong(
-                "Belum ada penjualan.\nKetuk \"Jual\" untuk mencatat per pembeli (stok berkurang otomatis), " +
-                    "atau \"Catat total\" untuk langsung mengetik total uang yang didapat.",
+                "Belum ada penjualan.\n\"Rombong berangkat\": catat barang yang dibawa, lalu saat pulang isi sisa dan setoran.\n" +
+                    "\"Jual per pembeli\": catat tiap pembeli.\n\"Catat total\": ketik total uang sehari.",
             )
             return@Column
         }
-        LazyColumn(contentPadding = PaddingValues(bottom = 88.dp)) {
-            items(list, key = { it.id }) { n ->
+        LazyColumn(contentPadding = PaddingValues(bottom = 220.dp)) {
+            items(rombong, key = { "r" + it.id }) { r ->
+                ListItem(
+                    headlineContent = {
+                        Text(if (r.selesai) r.rombong else "${r.rombong} · sedang jualan", fontWeight = if (r.selesai) null else FontWeight.Bold)
+                    },
+                    supportingContent = {
+                        Text(
+                            formatWaktu(r.tanggal) + "\nDibawa: " + r.rincian +
+                                if (r.selesai) "\nUntung ${formatRupiah(r.untung)}" else "\nKetuk saat pulang untuk isi sisa & setoran",
+                        )
+                    },
+                    trailingContent = {
+                        if (r.selesai) {
+                            Text("+" + formatRupiah(r.setoran), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                        }
+                    },
+                    colors = if (r.selesai) androidx.compose.material3.ListItemDefaults.colors()
+                    else androidx.compose.material3.ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+                    modifier = Modifier.clickable { onBukaRombong(r.id) },
+                )
+                HorizontalDivider()
+            }
+            items(list, key = { "n" + it.id }) { n ->
                 ListItem(
                     headlineContent = { Text(if (n.hanyaTotal) "Total pendapatan" else n.rincian.ifBlank { "(kosong)" }) },
                     supportingContent = {
