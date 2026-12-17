@@ -42,6 +42,17 @@ import com.miftahulkhoiri.catatantoko.ui.ProduksiListViewModel
 import com.miftahulkhoiri.catatantoko.ui.formatJumlah
 import com.miftahulkhoiri.catatantoko.ui.formatRupiah
 import com.miftahulkhoiri.catatantoko.ui.formatWaktu
+import com.miftahulkhoiri.catatantoko.ui.parseJumlah
+
+@Composable
+fun Judul(teks: String) {
+    Text(teks, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+}
+
+@Composable
+fun Petunjuk(teks: String) {
+    Text(teks, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
 
 @Composable
 fun DaftarProduksiScreen(onBuka: (Long) -> Unit, vm: ProduksiListViewModel = viewModel(factory = PabrikVM.semua)) {
@@ -53,7 +64,7 @@ fun DaftarProduksiScreen(onBuka: (Long) -> Unit, vm: ProduksiListViewModel = vie
         val list = daftar ?: return@Scaffold
         if (list.isEmpty()) {
             LayarKosong(
-                "Belum ada produksi.\nCatat setiap kali membuat satu adonan/batch, mis. 300 pentol biasa beserta biaya bahannya. Modal per biji dihitung otomatis.",
+                "Belum ada produksi.\nCatat setiap kali memasak satu adonan, mis. 300 pentol biasa: pilih bahan yang dipakai dari daftar belanja, lalu isi jumlah hasilnya. Hasilnya masuk ke stok siap jual.",
                 Modifier.padding(padding),
             )
             return@Scaffold
@@ -67,12 +78,13 @@ fun DaftarProduksiScreen(onBuka: (Long) -> Unit, vm: ProduksiListViewModel = vie
                             buildString {
                                 append(formatWaktu(p.tanggal))
                                 append(" · modal ${formatRupiah(p.modalPerSatuan)}/${p.satuan}")
+                                if (p.rincianBahan.isNotBlank()) append("\nBahan: ${p.rincianBahan}")
                                 if (p.catatan.isNotBlank()) append("\n${p.catatan}")
                             },
                         )
                     },
                     trailingContent = {
-                        Text("−" + formatRupiah(p.totalBiaya), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.error)
+                        Text(formatRupiah(p.totalModal), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.error)
                     },
                     modifier = Modifier.clickable { onBuka(p.id) },
                 )
@@ -86,11 +98,14 @@ fun DaftarProduksiScreen(onBuka: (Long) -> Unit, vm: ProduksiListViewModel = vie
 fun FormProduksiScreen(
     onSelesai: () -> Unit,
     onBarangBaru: () -> Unit,
+    onBahanBaru: () -> Unit,
     vm: ProduksiFormViewModel = viewModel(factory = PabrikVM.semua),
 ) {
     val semuaBarang by vm.semuaBarang.collectAsState()
+    val semuaBahan by vm.semuaBahan.collectAsState()
     val terpilih = semuaBarang.firstOrNull { it.barang.id == vm.barangId }
     var pilih by remember { mutableStateOf(false) }
+    var pilihBahan by remember { mutableStateOf(false) }
     var tanyaHapus by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -107,34 +122,81 @@ fun FormProduksiScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             KolomTanggal(vm.tanggal) { vm.tanggal = it }
-            KolomPilih("Produk yang dibuat", terpilih?.barang?.nama ?: "", onKetuk = { pilih = true }) {
+            Judul("1. Produk yang dibuat")
+            KolomPilih("Pilih produk", terpilih?.barang?.nama ?: "", onKetuk = { pilih = true }) {
                 Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
             }
+
+            Judul("2. Bahan yang dipakai")
+            Petunjuk("Pilih dari daftar belanja, lalu isi berapa yang dipakai. Stok bahan berkurang otomatis.")
+            vm.bahan.forEach { baris ->
+                val satuan = semuaBahan.firstOrNull { it.bahan.id == baris.bahanId }?.bahan?.satuan ?: baris.satuan
+                val sisa = vm.sisaStok(baris)
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(baris.nama, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                            IconButton(onClick = { vm.hapusBahan(baris) }) {
+                                Icon(Icons.Outlined.Close, contentDescription = "Hapus bahan")
+                            }
+                        }
+                        Row(
+                            Modifier.padding(end = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            KolomTeks(
+                                "Dipakai", baris.jumlah, { baris.jumlah = it }, Modifier.weight(1f), desimal = true,
+                                awalan = null,
+                                keterangan = sisa?.let { "Sisa ${formatJumlah(it)} $satuan" },
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(formatRupiah(baris.biaya()), fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    "${formatRupiah(baris.hargaSatuan)}/$satuan",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        val j = parseJumlah(baris.jumlah)
+                        if (sisa != null && j != null && j > sisa) {
+                            Text(
+                                "Melebihi sisa stok. Catat belanjanya dulu jika ada yang belum dicatat.",
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                }
+            }
+            OutlinedButton(onClick = { pilihBahan = true }, modifier = Modifier.fillMaxWidth()) { Text("+ Tambah bahan") }
+
+            Judul("3. Hasil produksi")
             KolomTeks(
-                "Hasil", vm.hasil, { vm.hasil = it }, desimal = true,
-                keterangan = terpilih?.let { "Jumlah ${it.barang.satuan} yang jadi" } ?: "Jumlah yang jadi",
+                "Jumlah hasil", vm.hasil, { vm.hasil = it }, desimal = true,
+                keterangan = terpilih?.let { "Jumlah ${it.barang.satuan} yang jadi. Masuk ke stok siap jual." }
+                    ?: "Jumlah yang jadi. Masuk ke stok siap jual.",
             )
 
-            Text("Rincian biaya", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "Bahan, gas, dll. untuk batch ini. Biaya di sini sudah dihitung sebagai modal, jadi tidak perlu dicatat lagi di Belanja.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Judul("Biaya lain (opsional)")
+            Petunjuk("Biaya yang tidak dicatat di Belanja, mis. upah masak. Kosongkan jika tidak ada.")
             vm.biaya.forEach { baris ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    KolomTeks("Bahan/biaya", baris.nama, { baris.nama = it }, Modifier.weight(1.3f))
+                    KolomTeks("Nama biaya", baris.nama, { baris.nama = it }, Modifier.weight(1.3f))
                     KolomTeks("Rp", baris.biaya, { baris.biaya = it }, Modifier.weight(1f), angka = true)
                     IconButton(onClick = { vm.hapusBaris(baris) }) {
                         Icon(Icons.Outlined.Close, contentDescription = "Hapus baris")
                     }
                 }
             }
-            OutlinedButton(onClick = vm::tambahBaris) { Text("+ Tambah biaya") }
+            OutlinedButton(onClick = vm::tambahBaris) { Text("+ Biaya lain") }
 
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Total biaya: ${formatRupiah(vm.totalBiaya())}", style = MaterialTheme.typography.titleMedium)
+                    Text("Bahan: ${formatRupiah(vm.totalBahan())}")
+                    if (vm.totalBiaya() > 0) Text("Biaya lain: ${formatRupiah(vm.totalBiaya())}")
+                    Text("Total modal: ${formatRupiah(vm.totalModal())}", style = MaterialTheme.typography.titleMedium)
                     val modal = vm.modalPerSatuan()
                     if (modal != null) {
                         val satuan = terpilih?.barang?.satuan ?: "satuan"
@@ -163,9 +225,18 @@ fun FormProduksiScreen(
             onTutup = { pilih = false },
         )
     }
+    if (pilihBahan) {
+        DialogPilihBahan(
+            semua = semuaBahan.filter { b -> vm.bahan.none { it.bahanId == b.bahan.id } },
+            onPilih = { vm.tambahBahan(it); pilihBahan = false },
+            onTutup = { pilihBahan = false },
+            onBaru = { pilihBahan = false; onBahanBaru() },
+            pesanKosong = "Belum ada bahan. Catat belanja bahan dulu di tab Belanja.",
+        )
+    }
     if (tanyaHapus) {
         DialogKonfirmasiHapus(
-            "Catatan produksi ini akan dihapus dan stok hasilnya dikurangi kembali.",
+            "Catatan produksi ini akan dihapus. Stok hasilnya dikurangi dan bahan yang dipakai dikembalikan ke stok.",
             onYa = { vm.hapus(onSelesai) },
             onTutup = { tanyaHapus = false },
         )

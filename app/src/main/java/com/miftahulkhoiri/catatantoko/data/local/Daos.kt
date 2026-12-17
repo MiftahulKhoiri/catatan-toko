@@ -42,12 +42,57 @@ interface BarangDao {
     @Delete suspend fun hapus(barang: BarangEntity)
 }
 
+private const val DIBELI_SQL = "COALESCE((SELECT SUM(jumlah) FROM pengeluaran WHERE bahanId = h.id), 0)"
+private const val DIPAKAI_SQL = "COALESCE((SELECT SUM(jumlah) FROM produksi_bahan WHERE bahanId = h.id), 0)"
+
+@Dao
+interface BahanDao {
+    @Query(
+        "SELECT h.*, (h.stokAwal + $DIBELI_SQL - $DIPAKAI_SQL) AS stok, $DIBELI_SQL AS dibeli, $DIPAKAI_SQL AS dipakai " +
+            "FROM bahan h ORDER BY h.nama COLLATE NOCASE",
+    )
+    fun semuaDenganStok(): Flow<List<BahanDenganStok>>
+
+    @Query(
+        "SELECT h.*, (h.stokAwal + $DIBELI_SQL - $DIPAKAI_SQL) AS stok, $DIBELI_SQL AS dibeli, $DIPAKAI_SQL AS dipakai " +
+            "FROM bahan h WHERE h.id = :id",
+    )
+    suspend fun cariDenganStok(id: Long): BahanDenganStok?
+
+    @Query("SELECT * FROM bahan WHERE id = :id")
+    suspend fun cari(id: Long): BahanEntity?
+
+    @Query("SELECT * FROM bahan WHERE LOWER(TRIM(nama)) = LOWER(TRIM(:nama)) LIMIT 1")
+    suspend fun cariNama(nama: String): BahanEntity?
+
+    @Query("SELECT hargaSatuan FROM pengeluaran WHERE bahanId = :id ORDER BY tanggal DESC, id DESC LIMIT 1")
+    suspend fun hargaBelanjaTerbaru(id: Long): Long?
+
+    @Query("UPDATE bahan SET hargaTerakhir = :harga WHERE id = :id")
+    suspend fun ubahHarga(id: Long, harga: Long)
+
+    /** Nama di catatan lama tetap ada, hanya hubungannya ke daftar bahan yang dilepas. */
+    @Query("UPDATE pengeluaran SET bahanId = NULL WHERE bahanId = :id")
+    suspend fun lepasDariBelanja(id: Long)
+
+    @Query("UPDATE produksi_bahan SET bahanId = NULL WHERE bahanId = :id")
+    suspend fun lepasDariProduksi(id: Long)
+
+    @Query("SELECT * FROM bahan") suspend fun semuaList(): List<BahanEntity>
+    @Insert suspend fun tambahSemua(list: List<BahanEntity>)
+    @Insert suspend fun tambah(b: BahanEntity): Long
+    @Update suspend fun ubah(b: BahanEntity)
+    @Delete suspend fun hapus(b: BahanEntity)
+}
+
 @Dao
 interface ProduksiDao {
     @Query(
         """
         SELECT p.id, p.tanggal, p.barangId, b.nama AS namaBarang, b.satuan, p.hasil, p.catatan,
-               COALESCE((SELECT SUM(biaya) FROM produksi_biaya WHERE produksiId = p.id), 0) AS totalBiaya
+               COALESCE((SELECT SUM(biaya) FROM produksi_biaya WHERE produksiId = p.id), 0) AS totalBiaya,
+               COALESCE((SELECT SUM(CAST(ROUND(jumlah * hargaSatuan) AS INTEGER)) FROM produksi_bahan WHERE produksiId = p.id), 0) AS biayaBahan,
+               COALESCE((SELECT GROUP_CONCAT(nama, ', ') FROM produksi_bahan WHERE produksiId = p.id), '') AS rincianBahan
         FROM produksi p JOIN barang b ON b.id = p.barangId
         ORDER BY p.tanggal DESC, p.id DESC
         """,
@@ -71,6 +116,15 @@ interface ProduksiDao {
         """,
     )
     fun totalBiaya(dari: Long, sampai: Long): Flow<Long>
+
+    @Query("SELECT * FROM produksi_bahan WHERE produksiId = :produksiId ORDER BY id")
+    suspend fun bahan(produksiId: Long): List<ProduksiBahanEntity>
+
+    @Query("SELECT * FROM produksi_bahan") suspend fun semuaBahanList(): List<ProduksiBahanEntity>
+    @Insert suspend fun tambahBahan(list: List<ProduksiBahanEntity>)
+
+    @Query("DELETE FROM produksi_bahan WHERE produksiId = :produksiId")
+    suspend fun hapusBahan(produksiId: Long)
 
     @Query("SELECT * FROM produksi") suspend fun semuaList(): List<ProduksiEntity>
     @Query("SELECT * FROM produksi_biaya") suspend fun semuaBiayaList(): List<ProduksiBiayaEntity>

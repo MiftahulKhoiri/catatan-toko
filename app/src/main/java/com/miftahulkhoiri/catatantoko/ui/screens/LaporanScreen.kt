@@ -92,7 +92,7 @@ fun LaporanScreen(
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Baris("Pendapatan (penjualan)", formatRupiah(state.pendapatan), tebal = true)
                     HorizontalDivider()
-                    Baris("Biaya produksi", formatRupiah(state.biayaProduksi))
+                    if (state.biayaProduksi > 0) Baris("Biaya lain produksi", formatRupiah(state.biayaProduksi))
                     listOf(Kategori.BAHAN, Kategori.OPERASIONAL, Kategori.DAGANGAN).forEach { k ->
                         val nilai = state.pengeluaran[k] ?: 0
                         if (nilai > 0) Baris("Belanja ${Kategori.label(k).lowercase()}", formatRupiah(nilai))
@@ -150,7 +150,7 @@ fun LaporanScreen(
                 }
             }
             Text(
-                "Laba bersih = pendapatan − (biaya produksi + belanja bahan + operasional + dagangan).",
+                "Laba bersih = pendapatan − (belanja bahan + operasional + dagangan + biaya lain produksi). Bahan yang dipakai produksi sudah terhitung saat belanja.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

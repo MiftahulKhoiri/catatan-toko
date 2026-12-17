@@ -21,7 +21,10 @@ import com.miftahulkhoiri.catatantoko.data.backup.EksporExcel
 import com.miftahulkhoiri.catatantoko.data.update.HasilCek
 import com.miftahulkhoiri.catatantoko.data.update.InfoRilis
 import com.miftahulkhoiri.catatantoko.data.update.Pembaru
+import com.miftahulkhoiri.catatantoko.data.local.BahanDenganStok
+import com.miftahulkhoiri.catatantoko.data.local.BahanEntity
 import com.miftahulkhoiri.catatantoko.data.local.BarangDenganStok
+import com.miftahulkhoiri.catatantoko.data.local.ProduksiBahanEntity
 import com.miftahulkhoiri.catatantoko.data.local.BarangEntity
 import com.miftahulkhoiri.catatantoko.data.local.Kategori
 import com.miftahulkhoiri.catatantoko.data.local.NotaRingkas
@@ -56,6 +59,7 @@ object PabrikVM {
     val semua: ViewModelProvider.Factory = viewModelFactory {
         initializer { ProdukViewModel(toko) }
         initializer { BarangFormViewModel(createSavedStateHandle(), toko) }
+        initializer { BahanFormViewModel(createSavedStateHandle(), toko) }
         initializer { ProduksiListViewModel(toko) }
         initializer { ProduksiFormViewModel(createSavedStateHandle(), toko) }
         initializer { PengeluaranListViewModel(toko) }
@@ -73,11 +77,68 @@ private fun SavedStateHandle.idArg(): Long = get<Long>("id") ?: 0L
 
 class ProdukViewModel(toko: TokoRepository) : ViewModel() {
     val kataCari = MutableStateFlow("")
+    /** true = tampilkan stok bahan, false = barang jadi/produk. */
+    var lihatBahan by mutableStateOf(true)
     val barang: StateFlow<List<BarangDenganStok>?> =
         combine(toko.semuaBarang(), kataCari) { semua, cari ->
             val q = cari.trim()
             if (q.isEmpty()) semua else semua.filter { it.barang.nama.contains(q, ignoreCase = true) }
         }.keState(this, null)
+    val bahan: StateFlow<List<BahanDenganStok>?> =
+        combine(toko.semuaBahan(), kataCari) { semua, cari ->
+            val q = cari.trim()
+            if (q.isEmpty()) semua else semua.filter { it.bahan.nama.contains(q, ignoreCase = true) }
+        }.keState(this, null)
+}
+
+class BahanFormViewModel(savedState: SavedStateHandle, private val toko: TokoRepository) : ViewModel() {
+    val id = savedState.idArg()
+    val baru get() = id == 0L
+
+    var nama by mutableStateOf("")
+    var satuan by mutableStateOf("kg")
+    var harga by mutableStateOf("")
+    var stokAwal by mutableStateOf("")
+    var info by mutableStateOf<BahanDenganStok?>(null)
+        private set
+    var galat by mutableStateOf<String?>(null)
+    private var asli: BahanEntity? = null
+    private var sibuk = false
+
+    init {
+        if (!baru) viewModelScope.launch {
+            toko.cariBahan(id)?.let { d ->
+                asli = d.bahan; info = d
+                nama = d.bahan.nama; satuan = d.bahan.satuan
+                harga = d.bahan.hargaTerakhir.takeIf { it > 0 }?.toString() ?: ""
+                stokAwal = d.bahan.stokAwal.takeIf { it != 0.0 }?.let { teksJumlah(it) } ?: ""
+            }
+        }
+    }
+
+    fun simpan(selesai: () -> Unit) {
+        if (nama.isBlank()) { galat = "Nama bahan wajib diisi"; return }
+        val awal = if (stokAwal.isBlank()) 0.0 else parseJumlah(stokAwal)
+        if (awal == null) { galat = "Angka stok tidak valid"; return }
+        if (sibuk) return
+        sibuk = true
+        val b = (asli ?: BahanEntity(nama = "")).copy(
+            nama = nama.trim(),
+            satuan = satuan.trim().ifEmpty { "pcs" },
+            hargaTerakhir = parseHarga(harga) ?: 0,
+            stokAwal = awal,
+        )
+        viewModelScope.launch {
+            if (toko.simpanBahan(b) == null) {
+                galat = "Bahan \"${b.nama}\" sudah ada di daftar."
+                sibuk = false
+            } else selesai()
+        }
+    }
+
+    fun hapus(selesai: () -> Unit) {
+        viewModelScope.launch { toko.hapusBahan(id); selesai() }
+    }
 }
 
 class BarangFormViewModel(savedState: SavedStateHandle, private val toko: TokoRepository) : ViewModel() {
@@ -150,10 +211,26 @@ class BarisBiaya(nama: String = "", biaya: String = "") {
     var biaya by mutableStateOf(biaya)
 }
 
+/** Satu baris bahan yang dipakai di form produksi. */
+class BarisBahan(
+    val bahanId: Long?,
+    val nama: String,
+    val satuan: String,
+    val hargaSatuan: Long,
+    jumlah: String = "",
+) {
+    var jumlah by mutableStateOf(jumlah)
+    fun biaya(): Long = Math.round((parseJumlah(jumlah) ?: 0.0) * hargaSatuan)
+}
+
 class ProduksiFormViewModel(savedState: SavedStateHandle, private val toko: TokoRepository) : ViewModel() {
     val id = savedState.idArg()
     val baru get() = id == 0L
     val semuaBarang = toko.semuaBarang().keState(this, emptyList())
+    val semuaBahan = toko.semuaBahan().keState(this, emptyList())
+    val bahan = mutableStateListOf<BarisBahan>()
+    /** Jumlah bahan di produksi ini sebelum diubah, supaya sisa stok yang ditampilkan benar. */
+    private val pakaiAsli = mutableMapOf<Long, Double>()
 
     var tanggal by mutableStateOf(System.currentTimeMillis())
     var barangId by mutableStateOf(0L)
@@ -168,51 +245,102 @@ class ProduksiFormViewModel(savedState: SavedStateHandle, private val toko: Toko
         if (!baru) viewModelScope.launch {
             toko.cariProduksi(id)?.let { p ->
                 tanggal = p.tanggal; barangId = p.barangId; hasil = teksJumlah(p.hasil); catatan = p.catatan
-                isiBiaya(toko.biayaProduksi(p.id).map { it.nama to it.biaya })
+                val dipakai = toko.bahanProduksi(p.id)
+                dipakai.forEach { b -> b.bahanId?.let { pakaiAsli[it] = (pakaiAsli[it] ?: 0.0) + b.jumlah } }
+                isiBahan(dipakai, pakaiHargaLama = true)
+                isiBiaya(toko.biayaProduksi(p.id).map { it.nama to it.biaya }, kosongkan = true)
             }
         }
     }
 
-    private fun isiBiaya(list: List<Pair<String, Long>>) {
-        biaya.clear()
-        list.forEach { biaya.add(BarisBiaya(it.first, it.second.toString())) }
-        if (biaya.isEmpty()) biaya.add(BarisBiaya())
+    private fun isiBahan(list: List<ProduksiBahanEntity>, pakaiHargaLama: Boolean) {
+        bahan.clear()
+        val daftar = semuaBahan.value.associateBy { it.bahan.id }
+        list.forEach { b ->
+            val kini = b.bahanId?.let { daftar[it] }
+            bahan.add(
+                BarisBahan(
+                    bahanId = b.bahanId,
+                    nama = kini?.bahan?.nama ?: b.nama,
+                    satuan = kini?.bahan?.satuan ?: "",
+                    hargaSatuan = if (pakaiHargaLama || kini == null) b.hargaSatuan else kini.bahan.hargaTerakhir,
+                    jumlah = teksJumlah(b.jumlah),
+                ),
+            )
+        }
     }
 
-    /** Pilih barang; untuk produksi baru, rincian biaya disalin dari produksi terakhir barang ini. */
+    /** Sisa stok bahan yang bisa dipakai untuk produksi ini. */
+    fun sisaStok(baris: BarisBahan): Double? {
+        val id = baris.bahanId ?: return null
+        val b = semuaBahan.value.firstOrNull { it.bahan.id == id } ?: return null
+        return b.stok + (pakaiAsli[id] ?: 0.0)
+    }
+
+    fun tambahBahan(b: BahanDenganStok) {
+        if (bahan.any { it.bahanId == b.bahan.id }) return
+        bahan.add(BarisBahan(b.bahan.id, b.bahan.nama, b.bahan.satuan, b.bahan.hargaTerakhir))
+    }
+
+    fun hapusBahan(baris: BarisBahan) { bahan.remove(baris) }
+
+    fun totalBahan(): Long = bahan.sumOf { it.biaya() }
+
+    private fun isiBiaya(list: List<Pair<String, Long>>, kosongkan: Boolean = false) {
+        biaya.clear()
+        list.forEach { biaya.add(BarisBiaya(it.first, it.second.toString())) }
+        if (biaya.isEmpty() && !kosongkan) biaya.add(BarisBiaya())
+    }
+
+    /**
+     * Pilih produk. Untuk produksi baru, bahan & jumlahnya disalin dari produksi terakhir
+     * produk ini (seperti resep), dengan harga bahan terbaru.
+     */
     fun pilihBarang(b: BarangDenganStok) {
         barangId = b.barang.id
         if (!baru) return
         viewModelScope.launch {
             val terakhir = toko.produksiTerakhir(b.barang.id) ?: return@launch
             hasil = teksJumlah(terakhir.hasil)
-            isiBiaya(toko.biayaProduksi(terakhir.id).map { it.nama to it.biaya })
+            isiBahan(toko.bahanProduksi(terakhir.id), pakaiHargaLama = false)
+            isiBiaya(toko.biayaProduksi(terakhir.id).map { it.nama to it.biaya }, kosongkan = true)
         }
     }
 
     fun tambahBaris() { biaya.add(BarisBiaya()) }
-    fun hapusBaris(baris: BarisBiaya) { biaya.remove(baris); if (biaya.isEmpty()) biaya.add(BarisBiaya()) }
+    fun hapusBaris(baris: BarisBiaya) { biaya.remove(baris) }
 
+    /** Biaya lain di luar bahan (tidak tercatat di Belanja). */
     fun totalBiaya(): Long = biaya.sumOf { parseHarga(it.biaya) ?: 0L }
+
+    fun totalModal(): Long = totalBahan() + totalBiaya()
 
     fun modalPerSatuan(): Long? {
         val h = parseJumlah(hasil) ?: return null
-        return if (h > 0) Math.round(totalBiaya() / h) else null
+        return if (h > 0) Math.round(totalModal() / h) else null
     }
 
     fun simpan(selesai: () -> Unit) {
         val h = parseJumlah(hasil)
         val rincian = biaya.filter { it.nama.isNotBlank() || (parseHarga(it.biaya) ?: 0) > 0 }
             .map { it.nama.trim().ifEmpty { "Biaya" } to (parseHarga(it.biaya) ?: 0L) }
+        val bahanTidakValid = bahan.firstOrNull { (parseJumlah(it.jumlah) ?: 0.0) <= 0 }
         galat = when {
-            barangId == 0L -> "Pilih produk dulu"
+            barangId == 0L -> "Pilih produk yang dibuat dulu"
+            bahanTidakValid != null -> "Isi jumlah ${bahanTidakValid.nama} yang dipakai"
             h == null || h <= 0 -> "Hasil produksi harus lebih dari 0"
             else -> null
         }
         if (galat != null || sibuk) return
         sibuk = true
+        val dipakai = bahan.map {
+            ProduksiBahanEntity(
+                produksiId = id, bahanId = it.bahanId, nama = it.nama,
+                jumlah = parseJumlah(it.jumlah)!!, hargaSatuan = it.hargaSatuan,
+            )
+        }
         viewModelScope.launch {
-            toko.simpanProduksi(ProduksiEntity(id, tanggal, barangId, h!!, catatan.trim()), rincian)
+            toko.simpanProduksi(ProduksiEntity(id, tanggal, barangId, h!!, catatan.trim()), dipakai, rincian)
             selesai()
         }
     }
@@ -232,10 +360,16 @@ class PengeluaranFormViewModel(savedState: SavedStateHandle, private val toko: T
     val id = savedState.idArg()
     val baru get() = id == 0L
     val semuaBarang = toko.semuaBarang().keState(this, emptyList())
+    val semuaBahan = toko.semuaBahan().keState(this, emptyList())
 
     var tanggal by mutableStateOf(System.currentTimeMillis())
     var kategori by mutableStateOf(Kategori.BAHAN)
     var nama by mutableStateOf("")
+    /** Satuan bahan (hanya diisi untuk bahan yang belum ada di daftar). */
+    var satuan by mutableStateOf("kg")
+    /** true jika bahan yang dipilih sudah ada di daftar. */
+    var bahanLama by mutableStateOf(false)
+        private set
     var barangId by mutableStateOf<Long?>(null)
         private set
     var jumlah by mutableStateOf("1")
@@ -249,8 +383,24 @@ class PengeluaranFormViewModel(savedState: SavedStateHandle, private val toko: T
             toko.cariPengeluaran(id)?.let {
                 tanggal = it.tanggal; kategori = it.kategori; nama = it.nama; barangId = it.barangId
                 jumlah = teksJumlah(it.jumlah); harga = it.hargaSatuan.toString(); catatan = it.catatan
+                bahanLama = it.bahanId != null
+                it.bahanId?.let { b -> toko.cariBahan(b)?.let { d -> satuan = d.bahan.satuan } }
             }
         }
+    }
+
+    /** Pilih bahan dari daftar: harga terisi harga terbaru. */
+    fun pilihBahan(b: BahanDenganStok) {
+        nama = b.bahan.nama
+        satuan = b.bahan.satuan
+        bahanLama = true
+        if (b.bahan.hargaTerakhir > 0) harga = b.bahan.hargaTerakhir.toString()
+    }
+
+    /** Bahan baru yang belum ada di daftar; disimpan ke daftar saat belanja disimpan. */
+    fun bahanBaru(namaBaru: String) {
+        nama = namaBaru.trim()
+        bahanLama = false
     }
 
     fun pilihBarang(b: BarangDenganStok) {
@@ -270,6 +420,7 @@ class PengeluaranFormViewModel(savedState: SavedStateHandle, private val toko: T
         val dagangan = kategori == Kategori.DAGANGAN
         galat = when {
             dagangan && barangId == null -> "Pilih barang dagangan dulu"
+            nama.isBlank() && kategori == Kategori.BAHAN -> "Pilih atau tulis nama bahan dulu"
             nama.isBlank() -> "Nama belanja/biaya wajib diisi"
             j == null || j <= 0 -> "Jumlah harus lebih dari 0"
             h == null -> "Harga wajib diisi"
@@ -284,6 +435,7 @@ class PengeluaranFormViewModel(savedState: SavedStateHandle, private val toko: T
                     jumlah = j!!, hargaSatuan = h!!, barangId = if (dagangan) barangId else null,
                     catatan = catatan.trim(),
                 ),
+                satuanBahanBaru = satuan.trim(),
             )
             selesai()
         }

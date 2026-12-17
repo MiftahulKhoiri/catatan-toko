@@ -80,8 +80,12 @@ data class ProduksiRingkas(
     val hasil: Double,
     val totalBiaya: Long,
     val catatan: String,
+    val biayaBahan: Long = 0,
+    val rincianBahan: String = "",
 ) {
-    val modalPerSatuan: Long get() = if (hasil > 0) Math.round(totalBiaya / hasil) else 0
+    /** Modal = bahan yang dipakai + biaya lain. */
+    val totalModal: Long get() = totalBiaya + biayaBahan
+    val modalPerSatuan: Long get() = if (hasil > 0) Math.round(totalModal / hasil) else 0
 }
 
 object Kategori {
@@ -98,6 +102,52 @@ object Kategori {
 }
 
 /**
+ * Bahan baku (daftar belanja): tepung, daging, telur, gas, dll.
+ * Nama disimpan permanen supaya tinggal dipilih saat belanja dan produksi.
+ *
+ * Stok TIDAK disimpan, tetapi dihitung:
+ * stok = stokAwal + total dibeli (Belanja) - total dipakai (Produksi).
+ */
+@Entity(tableName = "bahan")
+data class BahanEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val nama: String,
+    val satuan: String = "pcs",
+    /** Harga per satuan dari belanja terbaru. */
+    val hargaTerakhir: Long = 0,
+    val stokAwal: Double = 0.0,
+    val dibuatPada: Long = System.currentTimeMillis(),
+)
+
+data class BahanDenganStok(
+    @Embedded val bahan: BahanEntity,
+    val stok: Double,
+    val dibeli: Double,
+    val dipakai: Double,
+)
+
+/** Bahan yang dipakai dalam satu produksi. */
+@Entity(
+    tableName = "produksi_bahan",
+    foreignKeys = [
+        ForeignKey(ProduksiEntity::class, ["id"], ["produksiId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("produksiId"), Index("bahanId")],
+)
+data class ProduksiBahanEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val produksiId: Long,
+    /** null jika bahannya sudah dihapus dari daftar (nama tetap tersimpan). */
+    val bahanId: Long?,
+    val nama: String,
+    val jumlah: Double,
+    /** Harga per satuan saat produksi dicatat (harga belanja terbaru). */
+    val hargaSatuan: Long,
+) {
+    val biaya: Long get() = Math.round(jumlah * hargaSatuan)
+}
+
+/**
  * Belanja & biaya di luar produksi: bahan (es teh, saos, kecap), operasional
  * (gas, plastik, listrik, gaji) atau barang dagangan (menambah stok barang).
  */
@@ -106,7 +156,7 @@ object Kategori {
     foreignKeys = [
         ForeignKey(BarangEntity::class, ["id"], ["barangId"], onDelete = ForeignKey.RESTRICT),
     ],
-    indices = [Index("barangId"), Index("tanggal")],
+    indices = [Index("barangId"), Index("tanggal"), Index("bahanId")],
 )
 data class PengeluaranEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -118,6 +168,8 @@ data class PengeluaranEntity(
     /** Hanya untuk kategori barang dagangan. */
     val barangId: Long? = null,
     val catatan: String = "",
+    /** Hanya untuk kategori bahan: masuk ke stok bahan. */
+    val bahanId: Long? = null,
 ) {
     val total: Long get() = Math.round(jumlah * hargaSatuan)
 }
