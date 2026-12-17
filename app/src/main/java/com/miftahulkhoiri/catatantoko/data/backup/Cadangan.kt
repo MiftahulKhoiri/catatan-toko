@@ -1,0 +1,141 @@
+package com.miftahulkhoiri.catatantoko.data.backup
+
+import android.content.Context
+import android.net.Uri
+import androidx.room.withTransaction
+import com.miftahulkhoiri.catatantoko.data.local.AppDatabase
+import com.miftahulkhoiri.catatantoko.data.local.BarangEntity
+import com.miftahulkhoiri.catatantoko.data.local.PengeluaranEntity
+import com.miftahulkhoiri.catatantoko.data.local.PenjualanEntity
+import com.miftahulkhoiri.catatantoko.data.local.PenjualanItemEntity
+import com.miftahulkhoiri.catatantoko.data.local.ProduksiBiayaEntity
+import com.miftahulkhoiri.catatantoko.data.local.ProduksiEntity
+import com.miftahulkhoiri.catatantoko.data.repository.Pengaturan
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Backup & pulihkan seluruh data sebagai satu file JSON
+ * (mis. catatan-toko-backup-2026-12-17-1030.json) di folder pilihan
+ * pengguna, termasuk memory card. Database utama tetap di memori internal.
+ * Format JSON ini juga disiapkan untuk sinkronisasi server nanti.
+ */
+class Cadangan(context: Context, private val pengaturan: Pengaturan) {
+    private val app = context.applicationContext
+    private val db get() = AppDatabase.getInstance(app)
+
+    data class Ringkasan(val barang: Int, val produksi: Int, val pengeluaran: Int, val penjualan: Int)
+
+    suspend fun buat(tujuan: Uri): Ringkasan = withContext(Dispatchers.IO) {
+        val barang = db.barangDao().semuaList()
+        val produksi = db.produksiDao().semuaList()
+        val biaya = db.produksiDao().semuaBiayaList()
+        val pengeluaran = db.pengeluaranDao().semuaList()
+        val nota = db.penjualanDao().semuaList()
+        val item = db.penjualanDao().semuaItemList()
+
+        val json = JSONObject()
+            .put("aplikasi", "catatan-toko")
+            .put("formatVersi", FORMAT_VERSI)
+            .put("dibuatPada", System.currentTimeMillis())
+            .put(
+                "pengaturan",
+                JSONObject().put("namaToko", pengaturan.namaToko.value).put("minimalBeli", pengaturan.minimalBeli.value),
+            )
+            .put("barang", JSONArray(barang.map {
+                JSONObject().put("id", it.id).put("nama", it.nama).put("satuan", it.satuan)
+                    .put("hargaJual", it.hargaJual).put("hargaModal", it.hargaModal)
+                    .put("stokAwal", it.stokAwal).put("stokMinimum", it.stokMinimum)
+                    .put("dijual", it.dijual).put("lacakStok", it.lacakStok).put("dibuatPada", it.dibuatPada)
+            }))
+            .put("produksi", JSONArray(produksi.map {
+                JSONObject().put("id", it.id).put("tanggal", it.tanggal).put("barangId", it.barangId)
+                    .put("hasil", it.hasil).put("catatan", it.catatan)
+            }))
+            .put("produksiBiaya", JSONArray(biaya.map {
+                JSONObject().put("id", it.id).put("produksiId", it.produksiId).put("nama", it.nama).put("biaya", it.biaya)
+            }))
+            .put("pengeluaran", JSONArray(pengeluaran.map {
+                JSONObject().put("id", it.id).put("tanggal", it.tanggal).put("kategori", it.kategori)
+                    .put("nama", it.nama).put("jumlah", it.jumlah).put("hargaSatuan", it.hargaSatuan)
+                    .put("barangId", it.barangId ?: JSONObject.NULL).put("catatan", it.catatan)
+            }))
+            .put("penjualan", JSONArray(nota.map {
+                JSONObject().put("id", it.id).put("tanggal", it.tanggal).put("catatan", it.catatan)
+            }))
+            .put("penjualanItem", JSONArray(item.map {
+                JSONObject().put("id", it.id).put("penjualanId", it.penjualanId).put("barangId", it.barangId)
+                    .put("jumlah", it.jumlah).put("hargaSatuan", it.hargaSatuan)
+            }))
+
+        val keluar = app.contentResolver.openOutputStream(tujuan, "wt") ?: error("Tidak bisa menulis ke lokasi yang dipilih")
+        keluar.bufferedWriter().use { it.write(json.toString(2)) }
+        Ringkasan(barang.size, produksi.size, pengeluaran.size, nota.size)
+    }
+
+    /** Mengganti SELURUH data di HP dengan isi file backup. */
+    suspend fun pulihkan(sumber: Uri): Ringkasan = withContext(Dispatchers.IO) {
+        val teks = app.contentResolver.openInputStream(sumber)?.bufferedReader()?.use { it.readText() }
+            ?: error("File tidak bisa dibuka")
+        val json = try { JSONObject(teks) } catch (e: Exception) { error("File ini bukan backup Catatan Toko") }
+        if (json.optString("aplikasi") != "catatan-toko") error("File ini bukan backup Catatan Toko")
+        if (json.optInt("formatVersi") > FORMAT_VERSI) error("Backup dibuat oleh versi aplikasi yang lebih baru. Update aplikasi dulu.")
+
+        fun arr(k: String): List<JSONObject> = json.optJSONArray(k)?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList()
+
+        val barang = arr("barang").map {
+            BarangEntity(
+                id = it.getLong("id"), nama = it.getString("nama"), satuan = it.optString("satuan", "pcs"),
+                hargaJual = it.optLong("hargaJual"), hargaModal = it.optLong("hargaModal"),
+                stokAwal = it.optDouble("stokAwal", 0.0), stokMinimum = it.optDouble("stokMinimum", 0.0),
+                dijual = it.optBoolean("dijual", true), lacakStok = it.optBoolean("lacakStok", true),
+                dibuatPada = it.optLong("dibuatPada", System.currentTimeMillis()),
+            )
+        }
+        val produksi = arr("produksi").map {
+            ProduksiEntity(it.getLong("id"), it.getLong("tanggal"), it.getLong("barangId"), it.getDouble("hasil"), it.optString("catatan"))
+        }
+        val biaya = arr("produksiBiaya").map {
+            ProduksiBiayaEntity(it.getLong("id"), it.getLong("produksiId"), it.optString("nama"), it.optLong("biaya"))
+        }
+        val pengeluaran = arr("pengeluaran").map {
+            PengeluaranEntity(
+                id = it.getLong("id"), tanggal = it.getLong("tanggal"), kategori = it.getString("kategori"),
+                nama = it.optString("nama"), jumlah = it.optDouble("jumlah", 1.0), hargaSatuan = it.optLong("hargaSatuan"),
+                barangId = if (it.isNull("barangId")) null else it.getLong("barangId"), catatan = it.optString("catatan"),
+            )
+        }
+        val nota = arr("penjualan").map { PenjualanEntity(it.getLong("id"), it.getLong("tanggal"), it.optString("catatan")) }
+        val item = arr("penjualanItem").map {
+            PenjualanItemEntity(it.getLong("id"), it.getLong("penjualanId"), it.getLong("barangId"), it.getDouble("jumlah"), it.optLong("hargaSatuan"))
+        }
+
+        db.withTransaction {
+            // Hapus dari anak ke induk supaya relasi tetap aman.
+            db.openHelper.writableDatabase.apply {
+                execSQL("DELETE FROM penjualan_item")
+                execSQL("DELETE FROM penjualan")
+                execSQL("DELETE FROM pengeluaran")
+                execSQL("DELETE FROM produksi_biaya")
+                execSQL("DELETE FROM produksi")
+                execSQL("DELETE FROM barang")
+            }
+            db.barangDao().tambahSemua(barang)
+            db.produksiDao().tambahSemua(produksi)
+            db.produksiDao().tambahBiaya(biaya)
+            db.pengeluaranDao().tambahSemua(pengeluaran)
+            db.penjualanDao().tambahSemua(nota)
+            db.penjualanDao().tambahItem(item)
+        }
+        json.optJSONObject("pengaturan")?.let {
+            pengaturan.simpan(it.optString("namaToko"), it.optLong("minimalBeli"))
+        }
+        Ringkasan(barang.size, produksi.size, pengeluaran.size, nota.size)
+    }
+
+    companion object {
+        const val FORMAT_VERSI = 1
+    }
+}

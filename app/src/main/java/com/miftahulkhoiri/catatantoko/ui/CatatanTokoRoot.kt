@@ -1,5 +1,7 @@
 package com.miftahulkhoiri.catatantoko.ui
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -11,54 +13,83 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.miftahulkhoiri.catatantoko.ui.navigation.RuteForm
 import com.miftahulkhoiri.catatantoko.ui.navigation.Tujuan
-import com.miftahulkhoiri.catatantoko.ui.screens.BelanjaScreen
+import com.miftahulkhoiri.catatantoko.ui.screens.BarangFormScreen
+import com.miftahulkhoiri.catatantoko.ui.screens.DaftarPengeluaranScreen
+import com.miftahulkhoiri.catatantoko.ui.screens.DaftarPenjualanScreen
+import com.miftahulkhoiri.catatantoko.ui.screens.DaftarProduksiScreen
+import com.miftahulkhoiri.catatantoko.ui.screens.FormPengeluaranScreen
+import com.miftahulkhoiri.catatantoko.ui.screens.FormProduksiScreen
+import com.miftahulkhoiri.catatantoko.ui.screens.KasirScreen
 import com.miftahulkhoiri.catatantoko.ui.screens.LaporanScreen
-import com.miftahulkhoiri.catatantoko.ui.screens.PendapatanScreen
-import com.miftahulkhoiri.catatantoko.ui.screens.StokScreen
+import com.miftahulkhoiri.catatantoko.ui.screens.PengaturanScreen
+import com.miftahulkhoiri.catatantoko.ui.screens.ProdukScreen
 
 @Composable
 fun CatatanTokoRoot() {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
+    val diTab = Tujuan.semua.any { it.rute == currentDestination?.route }
+
+    val idArg = listOf(navArgument("id") { type = NavType.LongType; defaultValue = 0L })
+    val kembali: () -> Unit = { navController.popBackStack() }
 
     Scaffold(
+        // Inset atas & bawah diurus oleh tiap layar dan bilah navigasi.
+        contentWindowInsets = WindowInsets(0),
         bottomBar = {
-            NavigationBar {
-                Tujuan.semua.forEach { tujuan ->
-                    val terpilih = currentDestination?.hierarchy?.any { it.route == tujuan.rute } == true
-                    NavigationBarItem(
-                        selected = terpilih,
-                        onClick = {
-                            navController.navigate(tujuan.rute) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
+            if (diTab) {
+                NavigationBar {
+                    Tujuan.semua.forEach { tujuan ->
+                        val terpilih = currentDestination?.hierarchy?.any { it.route == tujuan.rute } == true
+                        NavigationBarItem(
+                            selected = terpilih,
+                            onClick = {
+                                navController.navigate(tujuan.rute) {
+                                    popUpTo(navController.graph.findStartDestination().id) {
+                                        saveState = true
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = true
                                 }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        icon = { Icon(tujuan.ikon, contentDescription = tujuan.judul) },
-                        label = { Text(tujuan.judul) },
-                    )
+                            },
+                            icon = { Icon(tujuan.ikon, contentDescription = tujuan.judul) },
+                            label = { Text(tujuan.judul) },
+                        )
+                    }
                 }
             }
         },
     ) { innerPadding ->
         NavHost(
             navController = navController,
-            startDestination = Tujuan.Belanja.rute,
-            modifier = Modifier.padding(innerPadding),
+            startDestination = Tujuan.Laporan.rute,
+            modifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding),
         ) {
-            composable(Tujuan.Belanja.rute) { BelanjaScreen() }
-            composable(Tujuan.Pendapatan.rute) { PendapatanScreen() }
-            composable(Tujuan.Stok.rute) { StokScreen() }
-            composable(Tujuan.Laporan.rute) { LaporanScreen() }
+            val bukaBarang: (Long) -> Unit = { navController.navigate(RuteForm.barang(it)) }
+            val barangBaru: () -> Unit = { navController.navigate(RuteForm.barang()) }
+
+            composable(Tujuan.Laporan.rute) {
+                LaporanScreen(onBukaBarang = bukaBarang, onPengaturan = { navController.navigate(RuteForm.PENGATURAN) })
+            }
+            composable(Tujuan.Jual.rute) { DaftarPenjualanScreen(onBuka = { navController.navigate(RuteForm.jual(it)) }) }
+            composable(Tujuan.Produksi.rute) { DaftarProduksiScreen(onBuka = { navController.navigate(RuteForm.produksi(it)) }) }
+            composable(Tujuan.Belanja.rute) { DaftarPengeluaranScreen(onBuka = { navController.navigate(RuteForm.belanja(it)) }) }
+            composable(Tujuan.Produk.rute) { ProdukScreen(onBukaBarang = bukaBarang) }
+
+            composable(RuteForm.BARANG, arguments = idArg) { BarangFormScreen(onSelesai = kembali) }
+            composable(RuteForm.PRODUKSI, arguments = idArg) { FormProduksiScreen(onSelesai = kembali, onBarangBaru = barangBaru) }
+            composable(RuteForm.BELANJA, arguments = idArg) { FormPengeluaranScreen(onSelesai = kembali, onBarangBaru = barangBaru) }
+            composable(RuteForm.JUAL, arguments = idArg) { KasirScreen(onSelesai = kembali, onProdukBaru = barangBaru) }
+            composable(RuteForm.PENGATURAN) { PengaturanScreen(onKembali = kembali) }
         }
     }
 }

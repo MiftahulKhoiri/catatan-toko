@@ -1,0 +1,155 @@
+package com.miftahulkhoiri.catatantoko.ui.screens
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.miftahulkhoiri.catatantoko.data.local.Kategori
+import com.miftahulkhoiri.catatantoko.ui.PabrikVM
+import com.miftahulkhoiri.catatantoko.ui.PengeluaranFormViewModel
+import com.miftahulkhoiri.catatantoko.ui.PengeluaranListViewModel
+import com.miftahulkhoiri.catatantoko.ui.formatJumlah
+import com.miftahulkhoiri.catatantoko.ui.formatRupiah
+import com.miftahulkhoiri.catatantoko.ui.formatWaktu
+
+@Composable
+fun DaftarPengeluaranScreen(onBuka: (Long) -> Unit, vm: PengeluaranListViewModel = viewModel(factory = PabrikVM.semua)) {
+    val daftar by vm.daftar.collectAsState()
+    Scaffold(
+        topBar = { BilahAtas("Belanja & Biaya") },
+        floatingActionButton = { TombolCatat("Catat belanja") { onBuka(0) } },
+    ) { padding ->
+        val list = daftar ?: return@Scaffold
+        if (list.isEmpty()) {
+            LayarKosong(
+                "Belum ada belanja atau biaya.\nCatat di sini: bahan es teh, saos, kecap, gas, plastik, listrik, gaji, atau barang dagangan.",
+                Modifier.padding(padding),
+            )
+            return@Scaffold
+        }
+        LazyColumn(Modifier.padding(padding), contentPadding = PaddingValues(bottom = 88.dp)) {
+            items(list, key = { it.id }) { p ->
+                ListItem(
+                    headlineContent = { Text(p.nama) },
+                    supportingContent = {
+                        Text(
+                            buildString {
+                                append(formatWaktu(p.tanggal)).append(" · ").append(Kategori.label(p.kategori))
+                                if (p.jumlah != 1.0) append(" · ${formatJumlah(p.jumlah)} × ${formatRupiah(p.hargaSatuan)}")
+                                if (p.catatan.isNotBlank()) append("\n${p.catatan}")
+                            },
+                        )
+                    },
+                    trailingContent = {
+                        Text("−" + formatRupiah(p.total), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.error)
+                    },
+                    modifier = Modifier.clickable { onBuka(p.id) },
+                )
+                HorizontalDivider()
+            }
+        }
+    }
+}
+
+@Composable
+fun FormPengeluaranScreen(
+    onSelesai: () -> Unit,
+    onBarangBaru: () -> Unit,
+    vm: PengeluaranFormViewModel = viewModel(factory = PabrikVM.semua),
+) {
+    val semuaBarang by vm.semuaBarang.collectAsState()
+    var pilih by remember { mutableStateOf(false) }
+    var tanyaHapus by remember { mutableStateOf(false) }
+    val dagangan = vm.kategori == Kategori.DAGANGAN
+
+    Scaffold(
+        topBar = {
+            BilahAtas(
+                if (vm.baru) "Catat belanja/biaya" else "Ubah belanja/biaya",
+                onKembali = onSelesai,
+                onHapus = if (vm.baru) null else ({ tanyaHapus = true }),
+            )
+        },
+    ) { padding ->
+        Column(
+            Modifier.padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            KolomTanggal(vm.tanggal) { vm.tanggal = it }
+            Text("Jenis", style = MaterialTheme.typography.labelLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(Kategori.BAHAN, Kategori.OPERASIONAL, Kategori.DAGANGAN).forEach { k ->
+                    FilterChip(
+                        selected = vm.kategori == k,
+                        onClick = { vm.kategori = k },
+                        label = { Text(Kategori.label(k)) },
+                    )
+                }
+            }
+            Text(
+                when (vm.kategori) {
+                    Kategori.BAHAN -> "Bahan yang tidak dicatat di produksi, mis. teh & gula untuk es teh, saos, kecap."
+                    Kategori.OPERASIONAL -> "Biaya usaha, mis. gas, plastik/kemasan, listrik, gaji, sewa."
+                    else -> "Barang yang dibeli untuk dijual lagi. Stok barang bertambah otomatis."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (dagangan) {
+                KolomPilih("Barang", if (vm.barangId != null) vm.nama else "", onKetuk = { pilih = true }) {
+                    Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+                }
+            } else {
+                KolomTeks("Nama belanja/biaya", vm.nama, { vm.nama = it })
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                KolomTeks("Jumlah", vm.jumlah, { vm.jumlah = it }, Modifier.weight(1f), desimal = true)
+                KolomTeks("Harga / satuan", vm.harga, { vm.harga = it }, Modifier.weight(1.4f), angka = true, awalan = "Rp ")
+            }
+            KolomTeks("Catatan (opsional)", vm.catatan, { vm.catatan = it })
+            Text("Total: ${formatRupiah(vm.total())}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            vm.galat?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            Button(onClick = { vm.simpan(onSelesai) }, modifier = Modifier.fillMaxWidth()) { Text("Simpan") }
+        }
+    }
+
+    if (pilih) {
+        DialogPilihBarang(
+            semua = semuaBarang,
+            onPilih = { vm.pilihBarang(it); pilih = false },
+            onBarangBaru = { pilih = false; onBarangBaru() },
+            onTutup = { pilih = false },
+        )
+    }
+    if (tanyaHapus) {
+        DialogKonfirmasiHapus("Catatan ini akan dihapus.", onYa = { vm.hapus(onSelesai) }, onTutup = { tanyaHapus = false })
+    }
+}

@@ -1,0 +1,281 @@
+package com.miftahulkhoiri.catatantoko.ui.screens
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.material3.TimePicker
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.miftahulkhoiri.catatantoko.data.local.BarangDenganStok
+import com.miftahulkhoiri.catatantoko.ui.formatJumlah
+import com.miftahulkhoiri.catatantoko.ui.formatTanggal
+import com.miftahulkhoiri.catatantoko.ui.formatJam
+import com.miftahulkhoiri.catatantoko.ui.gantiJam
+import com.miftahulkhoiri.catatantoko.ui.jamMenit
+import com.miftahulkhoiri.catatantoko.ui.gantiTanggal
+import com.miftahulkhoiri.catatantoko.ui.keUtcTengahMalam
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.Switch
+import androidx.compose.foundation.layout.Row
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BilahAtas(judul: String, onKembali: (() -> Unit)? = null, onHapus: (() -> Unit)? = null) {
+    TopAppBar(
+        title = { Text(judul) },
+        navigationIcon = {
+            if (onKembali != null) {
+                IconButton(onClick = onKembali) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali")
+                }
+            }
+        },
+        actions = {
+            if (onHapus != null) {
+                IconButton(onClick = onHapus) {
+                    Icon(Icons.Outlined.Delete, contentDescription = "Hapus")
+                }
+            }
+        },
+    )
+}
+
+@Composable
+fun TombolCatat(teks: String, onClick: () -> Unit) {
+    ExtendedFloatingActionButton(
+        onClick = onClick,
+        icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+        text = { Text(teks) },
+    )
+}
+
+@Composable
+fun LayarKosong(teks: String, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+        Text(
+            teks,
+            style = MaterialTheme.typography.bodyLarge,
+            textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+fun KolomTeks(
+    label: String,
+    nilai: String,
+    onUbah: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    angka: Boolean = false,
+    desimal: Boolean = false,
+    awalan: String? = null,
+    keterangan: String? = null,
+) {
+    OutlinedTextField(
+        value = nilai,
+        onValueChange = { baru ->
+            onUbah(
+                when {
+                    desimal -> baru.filter { it.isDigit() || it == ',' || it == '.' }
+                    angka -> baru.filter { it.isDigit() }
+                    else -> baru
+                },
+            )
+        },
+        label = { Text(label) },
+        prefix = awalan?.let { { Text(it) } },
+        supportingText = keterangan?.let { { Text(it) } },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(
+            keyboardType = when {
+                desimal -> KeyboardType.Decimal
+                angka -> KeyboardType.Number
+                else -> KeyboardType.Text
+            },
+        ),
+        modifier = modifier.fillMaxWidth(),
+    )
+}
+
+/** Kolom yang tidak bisa diketik, tapi bisa diketuk untuk memilih. */
+@Composable
+fun KolomPilih(label: String, nilai: String, onKetuk: () -> Unit, ikon: @Composable (() -> Unit)? = null) {
+    Box {
+        OutlinedTextField(
+            value = nilai,
+            onValueChange = {},
+            readOnly = true,
+            label = { Text(label) },
+            trailingIcon = ikon,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        // Lapisan transparan supaya seluruh kolom bisa diketuk.
+        Box(Modifier.matchParentSize().clickable(onClick = onKetuk))
+    }
+}
+
+/** Tanggal & jam catatan. Otomatis terisi waktu sekarang, bisa diubah untuk catatan susulan. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun KolomTanggal(tanggal: Long, onUbah: (Long) -> Unit) {
+    var bukaTgl by remember { mutableStateOf(false) }
+    var bukaJam by remember { mutableStateOf(false) }
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.weight(1.6f)) {
+            KolomPilih("Tanggal", formatTanggal(tanggal), onKetuk = { bukaTgl = true }) {
+                Icon(Icons.Outlined.CalendarMonth, contentDescription = null)
+            }
+        }
+        Box(Modifier.weight(1f)) {
+            KolomPilih("Jam", formatJam(tanggal), onKetuk = { bukaJam = true }) {
+                Icon(Icons.Outlined.Schedule, contentDescription = null)
+            }
+        }
+    }
+    if (bukaTgl) {
+        val state = rememberDatePickerState(initialSelectedDateMillis = keUtcTengahMalam(tanggal))
+        DatePickerDialog(
+            onDismissRequest = { bukaTgl = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    state.selectedDateMillis?.let { onUbah(gantiTanggal(tanggal, it)) }
+                    bukaTgl = false
+                }) { Text("Pilih") }
+            },
+            dismissButton = { TextButton(onClick = { bukaTgl = false }) { Text("Batal") } },
+        ) {
+            DatePicker(state = state)
+        }
+    }
+    if (bukaJam) {
+        val (j, m) = jamMenit(tanggal)
+        val state = rememberTimePickerState(initialHour = j, initialMinute = m, is24Hour = true)
+        AlertDialog(
+            onDismissRequest = { bukaJam = false },
+            title = { Text("Pilih jam") },
+            text = { TimePicker(state = state) },
+            confirmButton = {
+                TextButton(onClick = {
+                    onUbah(gantiJam(tanggal, state.hour, state.minute))
+                    bukaJam = false
+                }) { Text("Pilih") }
+            },
+            dismissButton = { TextButton(onClick = { bukaJam = false }) { Text("Batal") } },
+        )
+    }
+}
+
+/** Dialog cari & pilih barang. */
+@Composable
+fun DialogPilihBarang(
+    semua: List<BarangDenganStok>,
+    onPilih: (BarangDenganStok) -> Unit,
+    onBarangBaru: () -> Unit,
+    onTutup: () -> Unit,
+) {
+    var cari by remember { mutableStateOf("") }
+    val hasil = semua.filter { it.barang.nama.contains(cari.trim(), ignoreCase = true) }
+    AlertDialog(
+        onDismissRequest = onTutup,
+        title = { Text("Pilih barang") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = cari,
+                    onValueChange = { cari = it },
+                    placeholder = { Text("Cari nama barang") },
+                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (hasil.isEmpty()) {
+                    Text(
+                        if (semua.isEmpty()) "Belum ada barang. Tambahkan barang baru dulu." else "Barang tidak ditemukan.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    )
+                }
+                LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                    items(hasil, key = { it.barang.id }) { b ->
+                        ListItem(
+                            headlineContent = { Text(b.barang.nama) },
+                            supportingContent = {
+                                Text(if (b.barang.lacakStok) "Stok ${formatJumlah(b.stok)} ${b.barang.satuan}" else b.barang.satuan)
+                            },
+                            modifier = Modifier.clickable { onPilih(b) },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onBarangBaru) { Text("+ Barang baru") } },
+        dismissButton = { TextButton(onClick = onTutup) { Text("Tutup") } },
+    )
+}
+
+@Composable
+fun DialogKonfirmasiHapus(pesan: String, onYa: () -> Unit, onTutup: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onTutup,
+        title = { Text("Hapus?") },
+        text = { Text(pesan) },
+        confirmButton = {
+            TextButton(onClick = { onTutup(); onYa() }) {
+                Text("Hapus", color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = { TextButton(onClick = onTutup) { Text("Batal") } },
+    )
+}
+
+@Composable
+fun BarisSakelar(judul: String, keterangan: String, nilai: Boolean, onUbah: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable { onUbah(!nilai) }.padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(judul, style = MaterialTheme.typography.bodyLarge)
+            Text(keterangan, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = nilai, onCheckedChange = onUbah)
+    }
+}
