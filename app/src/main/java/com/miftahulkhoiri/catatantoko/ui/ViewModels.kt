@@ -373,7 +373,14 @@ class PengeluaranFormViewModel(savedState: SavedStateHandle, private val toko: T
     var barangId by mutableStateOf<Long?>(null)
         private set
     var jumlah by mutableStateOf("1")
+    /** Harga per satuan (dipakai jika [pakaiTotal] = false). */
     var harga by mutableStateOf("")
+    /** true = yang diketik harga total yang dibayar; harga per satuan dihitung otomatis. */
+    var pakaiTotal by mutableStateOf(true)
+    var hargaTotal by mutableStateOf("")
+    /** Harga per satuan terakhir dari daftar, sebagai petunjuk. */
+    var hargaSebelumnya by mutableStateOf<Long?>(null)
+        private set
     var catatan by mutableStateOf("")
     var galat by mutableStateOf<String?>(null)
     private var sibuk = false
@@ -383,6 +390,7 @@ class PengeluaranFormViewModel(savedState: SavedStateHandle, private val toko: T
             toko.cariPengeluaran(id)?.let {
                 tanggal = it.tanggal; kategori = it.kategori; nama = it.nama; barangId = it.barangId
                 jumlah = teksJumlah(it.jumlah); harga = it.hargaSatuan.toString(); catatan = it.catatan
+                hargaTotal = it.total.toString()
                 bahanLama = it.bahanId != null
                 it.bahanId?.let { b -> toko.cariBahan(b)?.let { d -> satuan = d.bahan.satuan } }
             }
@@ -394,6 +402,7 @@ class PengeluaranFormViewModel(savedState: SavedStateHandle, private val toko: T
         nama = b.bahan.nama
         satuan = b.bahan.satuan
         bahanLama = true
+        hargaSebelumnya = b.bahan.hargaTerakhir.takeIf { it > 0 }
         if (b.bahan.hargaTerakhir > 0) harga = b.bahan.hargaTerakhir.toString()
     }
 
@@ -401,22 +410,33 @@ class PengeluaranFormViewModel(savedState: SavedStateHandle, private val toko: T
     fun bahanBaru(namaBaru: String) {
         nama = namaBaru.trim()
         bahanLama = false
+        hargaSebelumnya = null
     }
 
     fun pilihBarang(b: BarangDenganStok) {
         barangId = b.barang.id
         nama = b.barang.nama
+        hargaSebelumnya = b.barang.hargaModal.takeIf { it > 0 }
         if (b.barang.hargaModal > 0) harga = b.barang.hargaModal.toString()
     }
 
+    /** Harga per satuan yang disimpan. */
+    fun hargaPerSatuan(): Long? {
+        if (!pakaiTotal) return parseHarga(harga)
+        val t = parseHarga(hargaTotal) ?: return null
+        val j = parseJumlah(jumlah) ?: return null
+        return if (j > 0) Math.round(t / j) else null
+    }
+
     fun total(): Long {
+        if (pakaiTotal) return parseHarga(hargaTotal) ?: 0
         val j = parseJumlah(jumlah) ?: return 0
         return Math.round(j * (parseHarga(harga) ?: 0))
     }
 
     fun simpan(selesai: () -> Unit) {
         val j = parseJumlah(jumlah)
-        val h = parseHarga(harga)
+        val h = hargaPerSatuan()
         val dagangan = kategori == Kategori.DAGANGAN
         galat = when {
             dagangan && barangId == null -> "Pilih barang dagangan dulu"

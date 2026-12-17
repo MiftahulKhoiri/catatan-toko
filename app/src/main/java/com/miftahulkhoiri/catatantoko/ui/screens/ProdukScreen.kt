@@ -46,7 +46,7 @@ fun ProdukScreen(
     Scaffold(
         topBar = { BilahAtas("Stok") },
         floatingActionButton = {
-            if (lihatBahan) TombolCatat("Tambah bahan") { onBukaBahan(0) }
+            if (lihatBahan) TombolCatat("Nama bahan baru") { onBukaBahan(0) }
             else TombolCatat("Tambah produk") { onBukaBarang(0) }
         },
     ) { padding ->
