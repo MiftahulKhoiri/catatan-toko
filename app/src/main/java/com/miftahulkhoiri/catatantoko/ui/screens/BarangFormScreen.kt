@@ -42,7 +42,7 @@ fun BarangFormScreen(onSelesai: () -> Unit, vm: BarangFormViewModel = viewModel(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             KolomTeks("Nama", vm.nama, { vm.nama = it })
-            KolomTeks("Satuan", vm.satuan, { vm.satuan = it }, keterangan = "Contoh: biji, porsi, gelas, pcs, kg")
+            KolomSatuan(vm.satuan, { vm.satuan = it }, keterangan = "Satuan jual, mis. kg untuk pentol yang dijual per kilo")
             BarisSakelar(
                 "Dijual ke pembeli",
                 "Matikan untuk pelengkap seperti bumbu kacang atau saos (tidak muncul di kasir).",

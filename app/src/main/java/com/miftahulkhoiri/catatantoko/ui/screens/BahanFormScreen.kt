@@ -52,13 +52,10 @@ fun BahanFormScreen(onSelesai: () -> Unit, vm: BahanFormViewModel = viewModel(fa
                 )
             }
             KolomTeks("Nama bahan", vm.nama, { vm.nama = it }, keterangan = "Contoh: Tepung tapioka, Daging ayam, Telur")
+            KolomSatuan(vm.satuan, { vm.satuan = it })
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 KolomTeks(
-                    "Satuan", vm.satuan, { vm.satuan = it }, Modifier.weight(1f),
-                    keterangan = "kg, butir, bungkus, liter",
-                )
-                KolomTeks(
-                    "Harga / satuan", vm.harga, { vm.harga = it }, Modifier.weight(1.3f), angka = true, awalan = "Rp ",
+                    "Harga per ${vm.satuan.ifBlank { "satuan" }}", vm.harga, { vm.harga = it }, Modifier.weight(1.3f), angka = true, awalan = "Rp ",
                     keterangan = "Ikut belanja terbaru",
                 )
             }

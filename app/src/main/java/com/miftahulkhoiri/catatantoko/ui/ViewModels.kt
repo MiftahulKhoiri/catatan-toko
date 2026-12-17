@@ -225,7 +225,12 @@ class BarisBahan(
     jumlah: String = "",
 ) {
     var jumlah by mutableStateOf(jumlah)
-    fun biaya(): Long = Math.round((parseJumlah(jumlah) ?: 0.0) * hargaSatuan)
+    /** Satuan yang dipakai saat mengisi (mis. gram) dan pengalinya ke satuan bahan (mis. 0,001 untuk kg). */
+    var satuanIsi by mutableStateOf<String?>(null)
+    var faktor by mutableStateOf(1.0)
+    /** Jumlah dipakai dalam satuan bahan. */
+    fun jumlahBahan(): Double? = parseJumlah(jumlah)?.let { it * faktor }
+    fun biaya(): Long = Math.round((jumlahBahan() ?: 0.0) * hargaSatuan)
 }
 
 class ProduksiFormViewModel(savedState: SavedStateHandle, private val toko: TokoRepository) : ViewModel() {
@@ -338,7 +343,7 @@ class ProduksiFormViewModel(savedState: SavedStateHandle, private val toko: Toko
         val h = parseJumlah(hasil)
         val rincian = biaya.filter { it.nama.isNotBlank() || (parseHarga(it.biaya) ?: 0) > 0 }
             .map { it.nama.trim().ifEmpty { "Biaya" } to (parseHarga(it.biaya) ?: 0L) }
-        val bahanTidakValid = bahan.firstOrNull { (parseJumlah(it.jumlah) ?: 0.0) <= 0 }
+        val bahanTidakValid = bahan.firstOrNull { (it.jumlahBahan() ?: 0.0) <= 0 }
         galat = when {
             barangId == 0L -> "Pilih produk yang dibuat dulu"
             simpanDulu -> null
@@ -351,7 +356,7 @@ class ProduksiFormViewModel(savedState: SavedStateHandle, private val toko: Toko
         val dipakai = bahan.map {
             ProduksiBahanEntity(
                 produksiId = id, bahanId = it.bahanId, nama = it.nama,
-                jumlah = parseJumlah(it.jumlah) ?: 0.0, hargaSatuan = it.hargaSatuan,
+                jumlah = it.jumlahBahan() ?: 0.0, hargaSatuan = it.hargaSatuan,
             )
         }
         viewModelScope.launch {
