@@ -24,7 +24,7 @@ fun formatRupiah(n: Long): String {
 }
 
 fun formatJumlah(d: Double): String =
-    DecimalFormat("#,##0.##", DecimalFormatSymbols(lokal)).format(d)
+    DecimalFormat("#,##0.###", DecimalFormatSymbols(lokal)).format(d)
 
 /** Angka ribuan untuk kolom isian harga, mis. 12000 -> "12.000". */
 fun formatAngka(n: Long): String = NumberFormat.getIntegerInstance(lokal).format(n)
