@@ -4,6 +4,8 @@ import android.content.Context
 import com.miftahulkhoiri.catatantoko.data.local.AppDatabase
 import com.miftahulkhoiri.catatantoko.data.repository.BarangRepository
 import com.miftahulkhoiri.catatantoko.data.repository.LocalBarangRepository
+import com.miftahulkhoiri.catatantoko.data.repository.LocalTransaksiRepository
+import com.miftahulkhoiri.catatantoko.data.repository.TransaksiRepository
 
 /**
  * Tempat membuat semua dependensi data.
@@ -15,5 +17,9 @@ class AppContainer(context: Context) {
 
     val barangRepository: BarangRepository by lazy {
         LocalBarangRepository(database.barangDao())
+    }
+
+    val transaksiRepository: TransaksiRepository by lazy {
+        LocalTransaksiRepository(database)
     }
 }
