@@ -29,9 +29,12 @@ android {
         if (hasReleaseSigning) {
             create("release") {
                 storeFile = file(releaseStoreFile!!)
-                storePassword = System.getenv("SIGNING_STORE_PASSWORD")
-                keyAlias = System.getenv("SIGNING_KEY_ALIAS")
-                keyPassword = System.getenv("SIGNING_KEY_PASSWORD")
+                val sandi = System.getenv("SIGNING_STORE_PASSWORD")
+                storePassword = sandi
+                // Keystore PKCS12 memakai satu sandi untuk store dan kunci,
+                // jadi secret KEY_PASSWORD tidak diperlukan.
+                keyAlias = System.getenv("SIGNING_KEY_ALIAS")?.trim()?.takeIf { it.isNotEmpty() } ?: "catatantoko"
+                keyPassword = sandi
             }
         }
     }
