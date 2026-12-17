@@ -1,0 +1,182 @@
+package com.miftahulkhoiri.catatantoko.ui.screens
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AddCircle
+import androidx.compose.material.icons.outlined.RemoveCircleOutline
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.miftahulkhoiri.catatantoko.ui.KasirViewModel
+import com.miftahulkhoiri.catatantoko.ui.NotaListViewModel
+import com.miftahulkhoiri.catatantoko.ui.PabrikVM
+import com.miftahulkhoiri.catatantoko.ui.formatJumlah
+import com.miftahulkhoiri.catatantoko.ui.formatRupiah
+import com.miftahulkhoiri.catatantoko.ui.formatWaktu
+
+@Composable
+fun DaftarPenjualanScreen(onBuka: (Long) -> Unit, vm: NotaListViewModel = viewModel(factory = PabrikVM.semua)) {
+    val daftar by vm.daftar.collectAsState()
+    Scaffold(
+        topBar = { BilahAtas("Penjualan") },
+        floatingActionButton = { TombolCatat("Jual") { onBuka(0) } },
+    ) { padding ->
+        val list = daftar ?: return@Scaffold
+        if (list.isEmpty()) {
+            LayarKosong(
+                "Belum ada penjualan.\nKetuk \"Jual\", pilih barang yang dibeli pembeli, lalu simpan.",
+                Modifier.padding(padding),
+            )
+            return@Scaffold
+        }
+        LazyColumn(Modifier.padding(padding), contentPadding = PaddingValues(bottom = 88.dp)) {
+            items(list, key = { it.id }) { n ->
+                ListItem(
+                    headlineContent = { Text(n.rincian.ifBlank { "(kosong)" }) },
+                    supportingContent = {
+                        Text(formatWaktu(n.tanggal) + if (n.catatan.isNotBlank()) "\n${n.catatan}" else "")
+                    },
+                    trailingContent = {
+                        Text("+" + formatRupiah(n.total), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                    },
+                    modifier = Modifier.clickable { onBuka(n.id) },
+                )
+                HorizontalDivider()
+            }
+        }
+    }
+}
+
+/** Kasir: ketuk produk untuk menambah, atur jumlah dengan tombol − / +. */
+@Composable
+fun KasirScreen(
+    onSelesai: () -> Unit,
+    onProdukBaru: () -> Unit,
+    vm: KasirViewModel = viewModel(factory = PabrikVM.semua),
+) {
+    val produk by vm.produk.collectAsState()
+    val minimal by vm.minimalBeli.collectAsState()
+    var tanyaHapus by remember { mutableStateOf(false) }
+    val total = vm.total(produk)
+
+    Scaffold(
+        topBar = {
+            BilahAtas(
+                if (vm.baru) "Jual" else "Ubah penjualan",
+                onKembali = onSelesai,
+                onHapus = if (vm.baru) null else ({ tanyaHapus = true }),
+            )
+        },
+        bottomBar = {
+            Surface(tonalElevation = 3.dp) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Total", style = MaterialTheme.typography.titleLarge)
+                        Text(formatRupiah(total), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    }
+                    if (minimal > 0 && total in 1 until minimal) {
+                        Text(
+                            "Di bawah minimal pembelian ${formatRupiah(minimal)} (kurang ${formatRupiah(minimal - total)})",
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    vm.galat?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    Button(onClick = { vm.simpan(produk, onSelesai) }, modifier = Modifier.fillMaxWidth()) { Text("Simpan") }
+                }
+            }
+        },
+    ) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize()) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                KolomTanggal(vm.tanggal) { vm.tanggal = it }
+            }
+            if (produk.isEmpty()) {
+                LayarKosong("Belum ada produk yang dijual.\nTambahkan dulu di menu Produk.", Modifier.weight(1f))
+                Button(onClick = onProdukBaru, modifier = Modifier.align(Alignment.CenterHorizontally).padding(16.dp)) { Text("+ Produk baru") }
+                return@Column
+            }
+            LazyColumn(Modifier.weight(1f)) {
+                items(produk, key = { it.barang.id }) { b ->
+                    val jumlah = vm.keranjang[b.barang.id] ?: 0.0
+                    val tersedia = vm.stokTersedia(b)
+                    val kurang = b.barang.lacakStok && jumlah > tersedia
+                    ListItem(
+                        headlineContent = {
+                            Text(b.barang.nama, fontWeight = if (jumlah > 0) FontWeight.Bold else FontWeight.Normal)
+                        },
+                        supportingContent = {
+                            Text(
+                                buildString {
+                                    append("${formatRupiah(vm.harga(b))}/${b.barang.satuan}")
+                                    if (b.barang.lacakStok) append(" · stok ${formatJumlah(tersedia)}")
+                                    if (kurang) append(" · stok kurang!")
+                                },
+                                color = if (kurang) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        },
+                        trailingContent = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(onClick = { vm.tambah(b, -1.0) }, enabled = jumlah > 0) {
+                                    Icon(Icons.Outlined.RemoveCircleOutline, contentDescription = "Kurangi")
+                                }
+                                Text(
+                                    formatJumlah(jumlah),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.width(36.dp),
+                                )
+                                IconButton(onClick = { vm.tambah(b) }) {
+                                    Icon(Icons.Outlined.AddCircle, contentDescription = "Tambah", tint = MaterialTheme.colorScheme.primary)
+                                }
+                            }
+                        },
+                        modifier = Modifier.clickable { vm.tambah(b) },
+                    )
+                    HorizontalDivider()
+                }
+                item {
+                    Column(Modifier.padding(16.dp)) {
+                        KolomTeks("Catatan (opsional)", vm.catatan, { vm.catatan = it })
+                    }
+                }
+            }
+        }
+    }
+
+    if (tanyaHapus) {
+        DialogKonfirmasiHapus(
+            "Penjualan ini akan dihapus dan stoknya dikembalikan.",
+            onYa = { vm.hapus(onSelesai) },
+            onTutup = { tanyaHapus = false },
+        )
+    }
+}

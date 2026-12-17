@@ -15,6 +15,8 @@ import java.util.Locale
 private val lokal: Locale = Locale.forLanguageTag("id-ID")
 private val formatTgl = DateTimeFormatter.ofPattern("EEE, d MMM yyyy", lokal)
 private val formatBulan = DateTimeFormatter.ofPattern("MMMM yyyy", lokal)
+private val formatTglJam = DateTimeFormatter.ofPattern("EEE, d MMM yyyy · HH:mm", lokal)
+private val formatJamSaja = DateTimeFormatter.ofPattern("HH:mm", lokal)
 
 fun formatRupiah(n: Long): String {
     val angka = NumberFormat.getIntegerInstance(lokal).format(kotlin.math.abs(n))
@@ -29,6 +31,23 @@ fun formatAngka(n: Long): String = NumberFormat.getIntegerInstance(lokal).format
 
 fun formatTanggal(epochMillis: Long): String =
     Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()).format(formatTgl)
+
+/** Tanggal lengkap dengan jam, mis. "Kam, 17 Des 2026 · 10:30". */
+fun formatWaktu(epochMillis: Long): String =
+    Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()).format(formatTglJam)
+
+fun formatJam(epochMillis: Long): String =
+    Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()).format(formatJamSaja)
+
+fun jamMenit(epochMillis: Long): Pair<Int, Int> =
+    Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()).let { it.hour to it.minute }
+
+/** Ganti jam & menit, tanggal tetap. */
+fun gantiJam(asal: Long, jam: Int, menit: Int): Long {
+    val zona = ZoneId.systemDefault()
+    val t = Instant.ofEpochMilli(asal).atZone(zona)
+    return t.withHour(jam).withMinute(menit).withSecond(0).withNano(0).toInstant().toEpochMilli()
+}
 
 fun namaBulanIni(): String = LocalDate.now().format(formatBulan)
 
@@ -57,6 +76,33 @@ fun gantiTanggal(asal: Long, utcTengahMalam: Long): Long {
 
 /** Rentang [awal, akhir) dalam epoch millis. */
 data class Rentang(val dari: Long, val sampai: Long)
+
+enum class JenisPeriode { HARIAN, BULANAN, TAHUNAN }
+
+/** Rentang periode; [geser] 0 = sekarang, -1 = sebelumnya, dst. */
+fun rentang(jenis: JenisPeriode, geser: Int): Rentang {
+    val zona = ZoneId.systemDefault()
+    val hariIni = LocalDate.now(zona)
+    val (awal, akhir) = when (jenis) {
+        JenisPeriode.HARIAN -> hariIni.plusDays(geser.toLong()).let { it to it.plusDays(1) }
+        JenisPeriode.BULANAN -> hariIni.withDayOfMonth(1).plusMonths(geser.toLong()).let { it to it.plusMonths(1) }
+        JenisPeriode.TAHUNAN -> hariIni.withDayOfYear(1).plusYears(geser.toLong()).let { it to it.plusYears(1) }
+    }
+    return Rentang(awal.atStartOfDay(zona).toInstant().toEpochMilli(), akhir.atStartOfDay(zona).toInstant().toEpochMilli())
+}
+
+fun labelPeriode(jenis: JenisPeriode, geser: Int): String {
+    val hariIni = LocalDate.now()
+    return when (jenis) {
+        JenisPeriode.HARIAN -> when (geser) {
+            0 -> "Hari ini"
+            -1 -> "Kemarin"
+            else -> hariIni.plusDays(geser.toLong()).format(formatTgl)
+        }
+        JenisPeriode.BULANAN -> hariIni.plusMonths(geser.toLong()).format(formatBulan)
+        JenisPeriode.TAHUNAN -> "Tahun ${hariIni.year + geser}"
+    }
+}
 
 fun rentangHariIni(): Rentang {
     val zona = ZoneId.systemDefault()

@@ -1,0 +1,168 @@
+package com.miftahulkhoiri.catatantoko.data.local
+
+import androidx.room.Embedded
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
+import androidx.room.PrimaryKey
+
+/**
+ * Produk/barang toko. Bisa barang yang dijual (pentol, es teh, barang dagangan)
+ * atau pelengkap yang tidak dijual terpisah (bumbu kacang, saos lombok).
+ *
+ * Stok TIDAK disimpan, tetapi dihitung:
+ * stok = stokAwal + hasil produksi + belanja barang dagangan - terjual.
+ */
+@Entity(tableName = "barang")
+data class BarangEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val nama: String,
+    val satuan: String = "pcs",
+    /** Harga jual per satuan (rupiah). */
+    val hargaJual: Long = 0,
+    /** Modal per satuan: diisi otomatis dari produksi/belanja terakhir, bisa juga manual. */
+    val hargaModal: Long = 0,
+    val stokAwal: Double = 0.0,
+    /** Ditandai menipis jika stok <= nilai ini. */
+    val stokMinimum: Double = 0.0,
+    /** false = pelengkap (tidak muncul di kasir). */
+    val dijual: Boolean = true,
+    /** false = stok tidak dihitung (mis. es teh yang dibuat saat dipesan). */
+    val lacakStok: Boolean = true,
+    val dibuatPada: Long = System.currentTimeMillis(),
+)
+
+data class BarangDenganStok(
+    @Embedded val barang: BarangEntity,
+    val stok: Double,
+) {
+    val menipis: Boolean get() = barang.lacakStok && stok <= barang.stokMinimum
+}
+
+/** Satu kali produksi (batch), mis. bikin 300 pentol biasa. */
+@Entity(
+    tableName = "produksi",
+    foreignKeys = [
+        ForeignKey(BarangEntity::class, ["id"], ["barangId"], onDelete = ForeignKey.RESTRICT),
+    ],
+    indices = [Index("barangId"), Index("tanggal")],
+)
+data class ProduksiEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val tanggal: Long,
+    val barangId: Long,
+    /** Jumlah hasil (dalam satuan barang). */
+    val hasil: Double,
+    val catatan: String = "",
+)
+
+/** Rincian biaya satu produksi: bahan, gas, dll. */
+@Entity(
+    tableName = "produksi_biaya",
+    foreignKeys = [
+        ForeignKey(ProduksiEntity::class, ["id"], ["produksiId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("produksiId")],
+)
+data class ProduksiBiayaEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val produksiId: Long,
+    val nama: String,
+    val biaya: Long,
+)
+
+data class ProduksiRingkas(
+    val id: Long,
+    val tanggal: Long,
+    val barangId: Long,
+    val namaBarang: String,
+    val satuan: String,
+    val hasil: Double,
+    val totalBiaya: Long,
+    val catatan: String,
+) {
+    val modalPerSatuan: Long get() = if (hasil > 0) Math.round(totalBiaya / hasil) else 0
+}
+
+object Kategori {
+    const val BAHAN = "bahan"
+    const val OPERASIONAL = "operasional"
+    const val DAGANGAN = "dagangan"
+
+    fun label(k: String) = when (k) {
+        BAHAN -> "Bahan"
+        OPERASIONAL -> "Operasional"
+        DAGANGAN -> "Dagangan"
+        else -> k
+    }
+}
+
+/**
+ * Belanja & biaya di luar produksi: bahan (es teh, saos, kecap), operasional
+ * (gas, plastik, listrik, gaji) atau barang dagangan (menambah stok barang).
+ */
+@Entity(
+    tableName = "pengeluaran",
+    foreignKeys = [
+        ForeignKey(BarangEntity::class, ["id"], ["barangId"], onDelete = ForeignKey.RESTRICT),
+    ],
+    indices = [Index("barangId"), Index("tanggal")],
+)
+data class PengeluaranEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val tanggal: Long,
+    val kategori: String,
+    val nama: String,
+    val jumlah: Double = 1.0,
+    val hargaSatuan: Long,
+    /** Hanya untuk kategori barang dagangan. */
+    val barangId: Long? = null,
+    val catatan: String = "",
+) {
+    val total: Long get() = Math.round(jumlah * hargaSatuan)
+}
+
+/** Satu nota penjualan (bisa berisi beberapa barang). */
+@Entity(tableName = "penjualan", indices = [Index("tanggal")])
+data class PenjualanEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val tanggal: Long,
+    val catatan: String = "",
+)
+
+@Entity(
+    tableName = "penjualan_item",
+    foreignKeys = [
+        ForeignKey(PenjualanEntity::class, ["id"], ["penjualanId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(BarangEntity::class, ["id"], ["barangId"], onDelete = ForeignKey.RESTRICT),
+    ],
+    indices = [Index("penjualanId"), Index("barangId")],
+)
+data class PenjualanItemEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val penjualanId: Long,
+    val barangId: Long,
+    val jumlah: Double,
+    val hargaSatuan: Long,
+)
+
+data class NotaRingkas(
+    val id: Long,
+    val tanggal: Long,
+    val total: Long,
+    val rincian: String,
+    val catatan: String,
+)
+
+data class PenjualanPerProduk(
+    val barangId: Long,
+    val nama: String,
+    val satuan: String,
+    val hargaModal: Long,
+    val jumlah: Double,
+    val pendapatan: Long,
+) {
+    val perkiraanLaba: Long get() = pendapatan - Math.round(jumlah * hargaModal)
+}
+
+data class TotalKategori(val kategori: String, val total: Long)

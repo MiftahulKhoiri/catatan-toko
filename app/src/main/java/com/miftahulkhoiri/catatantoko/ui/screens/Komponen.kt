@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
@@ -30,6 +31,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.material3.TimePicker
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,11 +45,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.miftahulkhoiri.catatantoko.data.local.BarangDenganStok
 import com.miftahulkhoiri.catatantoko.ui.formatJumlah
-import com.miftahulkhoiri.catatantoko.ui.formatRupiah
 import com.miftahulkhoiri.catatantoko.ui.formatTanggal
+import com.miftahulkhoiri.catatantoko.ui.formatJam
+import com.miftahulkhoiri.catatantoko.ui.gantiJam
+import com.miftahulkhoiri.catatantoko.ui.jamMenit
 import com.miftahulkhoiri.catatantoko.ui.gantiTanggal
 import com.miftahulkhoiri.catatantoko.ui.keUtcTengahMalam
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.Switch
+import androidx.compose.foundation.layout.Row
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -145,27 +152,54 @@ fun KolomPilih(label: String, nilai: String, onKetuk: () -> Unit, ikon: @Composa
     }
 }
 
+/** Tanggal & jam catatan. Otomatis terisi waktu sekarang, bisa diubah untuk catatan susulan. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun KolomTanggal(tanggal: Long, onUbah: (Long) -> Unit) {
-    var buka by remember { mutableStateOf(false) }
-    KolomPilih("Tanggal", formatTanggal(tanggal), onKetuk = { buka = true }) {
-        Icon(Icons.Outlined.CalendarMonth, contentDescription = null)
+    var bukaTgl by remember { mutableStateOf(false) }
+    var bukaJam by remember { mutableStateOf(false) }
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.weight(1.6f)) {
+            KolomPilih("Tanggal", formatTanggal(tanggal), onKetuk = { bukaTgl = true }) {
+                Icon(Icons.Outlined.CalendarMonth, contentDescription = null)
+            }
+        }
+        Box(Modifier.weight(1f)) {
+            KolomPilih("Jam", formatJam(tanggal), onKetuk = { bukaJam = true }) {
+                Icon(Icons.Outlined.Schedule, contentDescription = null)
+            }
+        }
     }
-    if (buka) {
+    if (bukaTgl) {
         val state = rememberDatePickerState(initialSelectedDateMillis = keUtcTengahMalam(tanggal))
         DatePickerDialog(
-            onDismissRequest = { buka = false },
+            onDismissRequest = { bukaTgl = false },
             confirmButton = {
                 TextButton(onClick = {
                     state.selectedDateMillis?.let { onUbah(gantiTanggal(tanggal, it)) }
-                    buka = false
+                    bukaTgl = false
                 }) { Text("Pilih") }
             },
-            dismissButton = { TextButton(onClick = { buka = false }) { Text("Batal") } },
+            dismissButton = { TextButton(onClick = { bukaTgl = false }) { Text("Batal") } },
         ) {
             DatePicker(state = state)
         }
+    }
+    if (bukaJam) {
+        val (j, m) = jamMenit(tanggal)
+        val state = rememberTimePickerState(initialHour = j, initialMinute = m, is24Hour = true)
+        AlertDialog(
+            onDismissRequest = { bukaJam = false },
+            title = { Text("Pilih jam") },
+            text = { TimePicker(state = state) },
+            confirmButton = {
+                TextButton(onClick = {
+                    onUbah(gantiJam(tanggal, state.hour, state.minute))
+                    bukaJam = false
+                }) { Text("Pilih") }
+            },
+            dismissButton = { TextButton(onClick = { bukaJam = false }) { Text("Batal") } },
+        )
     }
 }
 
@@ -204,7 +238,7 @@ fun DialogPilihBarang(
                         ListItem(
                             headlineContent = { Text(b.barang.nama) },
                             supportingContent = {
-                                Text("Stok ${formatJumlah(b.stok)} ${b.barang.satuan} · jual ${formatRupiah(b.barang.hargaJual)}")
+                                Text(if (b.barang.lacakStok) "Stok ${formatJumlah(b.stok)} ${b.barang.satuan}" else b.barang.satuan)
                             },
                             modifier = Modifier.clickable { onPilih(b) },
                         )
@@ -230,4 +264,18 @@ fun DialogKonfirmasiHapus(pesan: String, onYa: () -> Unit, onTutup: () -> Unit) 
         },
         dismissButton = { TextButton(onClick = onTutup) { Text("Batal") } },
     )
+}
+
+@Composable
+fun BarisSakelar(judul: String, keterangan: String, nilai: Boolean, onUbah: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable { onUbah(!nilai) }.padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(judul, style = MaterialTheme.typography.bodyLarge)
+            Text(keterangan, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = nilai, onCheckedChange = onUbah)
+    }
 }

@@ -22,10 +22,15 @@ import androidx.navigation.navArgument
 import com.miftahulkhoiri.catatantoko.ui.navigation.RuteForm
 import com.miftahulkhoiri.catatantoko.ui.navigation.Tujuan
 import com.miftahulkhoiri.catatantoko.ui.screens.BarangFormScreen
-import com.miftahulkhoiri.catatantoko.ui.screens.DaftarTransaksiScreen
-import com.miftahulkhoiri.catatantoko.ui.screens.FormTransaksiScreen
+import com.miftahulkhoiri.catatantoko.ui.screens.DaftarPengeluaranScreen
+import com.miftahulkhoiri.catatantoko.ui.screens.DaftarPenjualanScreen
+import com.miftahulkhoiri.catatantoko.ui.screens.DaftarProduksiScreen
+import com.miftahulkhoiri.catatantoko.ui.screens.FormPengeluaranScreen
+import com.miftahulkhoiri.catatantoko.ui.screens.FormProduksiScreen
+import com.miftahulkhoiri.catatantoko.ui.screens.KasirScreen
 import com.miftahulkhoiri.catatantoko.ui.screens.LaporanScreen
-import com.miftahulkhoiri.catatantoko.ui.screens.StokScreen
+import com.miftahulkhoiri.catatantoko.ui.screens.PengaturanScreen
+import com.miftahulkhoiri.catatantoko.ui.screens.ProdukScreen
 
 @Composable
 fun CatatanTokoRoot() {
@@ -69,36 +74,22 @@ fun CatatanTokoRoot() {
             startDestination = Tujuan.Laporan.rute,
             modifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding),
         ) {
-            composable(Tujuan.Laporan.rute) {
-                LaporanScreen(onBukaBarang = { navController.navigate(RuteForm.barang(it)) })
-            }
-            composable(Tujuan.Belanja.rute) {
-                DaftarTransaksiScreen(Jenis.BELANJA, onBuka = { navController.navigate(RuteForm.belanja(it)) })
-            }
-            composable(Tujuan.Jual.rute) {
-                DaftarTransaksiScreen(Jenis.JUAL, onBuka = { navController.navigate(RuteForm.jual(it)) })
-            }
-            composable(Tujuan.Stok.rute) {
-                StokScreen(onBukaBarang = { navController.navigate(RuteForm.barang(it)) })
-            }
+            val bukaBarang: (Long) -> Unit = { navController.navigate(RuteForm.barang(it)) }
+            val barangBaru: () -> Unit = { navController.navigate(RuteForm.barang()) }
 
-            composable(RuteForm.BARANG, arguments = idArg) {
-                BarangFormScreen(onSelesai = kembali)
+            composable(Tujuan.Laporan.rute) {
+                LaporanScreen(onBukaBarang = bukaBarang, onPengaturan = { navController.navigate(RuteForm.PENGATURAN) })
             }
-            composable(RuteForm.BELANJA, arguments = idArg) {
-                FormTransaksiScreen(
-                    Jenis.BELANJA,
-                    onSelesai = kembali,
-                    onBarangBaru = { navController.navigate(RuteForm.barang()) },
-                )
-            }
-            composable(RuteForm.JUAL, arguments = idArg) {
-                FormTransaksiScreen(
-                    Jenis.JUAL,
-                    onSelesai = kembali,
-                    onBarangBaru = { navController.navigate(RuteForm.barang()) },
-                )
-            }
+            composable(Tujuan.Jual.rute) { DaftarPenjualanScreen(onBuka = { navController.navigate(RuteForm.jual(it)) }) }
+            composable(Tujuan.Produksi.rute) { DaftarProduksiScreen(onBuka = { navController.navigate(RuteForm.produksi(it)) }) }
+            composable(Tujuan.Belanja.rute) { DaftarPengeluaranScreen(onBuka = { navController.navigate(RuteForm.belanja(it)) }) }
+            composable(Tujuan.Produk.rute) { ProdukScreen(onBukaBarang = bukaBarang) }
+
+            composable(RuteForm.BARANG, arguments = idArg) { BarangFormScreen(onSelesai = kembali) }
+            composable(RuteForm.PRODUKSI, arguments = idArg) { FormProduksiScreen(onSelesai = kembali, onBarangBaru = barangBaru) }
+            composable(RuteForm.BELANJA, arguments = idArg) { FormPengeluaranScreen(onSelesai = kembali, onBarangBaru = barangBaru) }
+            composable(RuteForm.JUAL, arguments = idArg) { KasirScreen(onSelesai = kembali, onProdukBaru = barangBaru) }
+            composable(RuteForm.PENGATURAN) { PengaturanScreen(onKembali = kembali) }
         }
     }
 }

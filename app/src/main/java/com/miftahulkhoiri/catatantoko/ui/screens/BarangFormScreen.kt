@@ -31,7 +31,7 @@ fun BarangFormScreen(onSelesai: () -> Unit, vm: BarangFormViewModel = viewModel(
     Scaffold(
         topBar = {
             BilahAtas(
-                if (vm.baru) "Tambah barang" else "Ubah barang",
+                if (vm.baru) "Tambah produk" else "Ubah produk",
                 onKembali = onSelesai,
                 onHapus = if (vm.baru) null else ({ tanyaHapus = true }),
             )
@@ -41,28 +41,45 @@ fun BarangFormScreen(onSelesai: () -> Unit, vm: BarangFormViewModel = viewModel(
             Modifier.padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            KolomTeks("Nama barang", vm.nama, { vm.nama = it })
-            KolomTeks("Satuan", vm.satuan, { vm.satuan = it }, keterangan = "Contoh: pcs, kg, dus, bungkus")
+            KolomTeks("Nama", vm.nama, { vm.nama = it })
+            KolomTeks("Satuan", vm.satuan, { vm.satuan = it }, keterangan = "Contoh: biji, porsi, gelas, pcs, kg")
+            BarisSakelar(
+                "Dijual ke pembeli",
+                "Matikan untuk pelengkap seperti bumbu kacang atau saos (tidak muncul di kasir).",
+                vm.dijual,
+            ) { vm.dijual = it }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                KolomTeks("Harga beli", vm.hargaBeli, { vm.hargaBeli = it }, Modifier.weight(1f), angka = true, awalan = "Rp ")
-                KolomTeks("Harga jual", vm.hargaJual, { vm.hargaJual = it }, Modifier.weight(1f), angka = true, awalan = "Rp ")
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (vm.dijual) {
+                    KolomTeks("Harga jual", vm.hargaJual, { vm.hargaJual = it }, Modifier.weight(1f), angka = true, awalan = "Rp ")
+                }
                 KolomTeks(
-                    "Stok awal", vm.stokAwal, { vm.stokAwal = it }, Modifier.weight(1f), desimal = true,
-                    keterangan = "Stok sebelum dicatat",
-                )
-                KolomTeks(
-                    "Batas menipis", vm.stokMinimum, { vm.stokMinimum = it }, Modifier.weight(1f), desimal = true,
-                    keterangan = "Diberi tanda jika ≤ ini",
+                    "Modal / satuan", vm.hargaModal, { vm.hargaModal = it }, Modifier.weight(1f), angka = true, awalan = "Rp ",
+                    keterangan = "Terisi otomatis dari produksi",
                 )
             }
-            vm.stokSekarang?.let {
-                Text(
-                    "Stok sekarang: ${formatJumlah(it)} ${vm.satuan} (stok awal + belanja − terjual)",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
+            BarisSakelar(
+                "Hitung stok",
+                "Matikan untuk produk yang dibuat saat dipesan, mis. es teh.",
+                vm.lacakStok,
+            ) { vm.lacakStok = it }
+            if (vm.lacakStok) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    KolomTeks(
+                        "Stok awal", vm.stokAwal, { vm.stokAwal = it }, Modifier.weight(1f), desimal = true,
+                        keterangan = "Stok sebelum dicatat",
+                    )
+                    KolomTeks(
+                        "Batas menipis", vm.stokMinimum, { vm.stokMinimum = it }, Modifier.weight(1f), desimal = true,
+                        keterangan = "Ditandai jika ≤ ini",
+                    )
+                }
+                vm.stokSekarang?.let {
+                    Text(
+                        "Stok sekarang: ${formatJumlah(it)} ${vm.satuan} (stok awal + produksi + belanja − terjual)",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
             vm.galat?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Button(onClick = { vm.simpan(onSelesai) }, modifier = Modifier.fillMaxWidth()) { Text("Simpan") }
@@ -70,10 +87,6 @@ fun BarangFormScreen(onSelesai: () -> Unit, vm: BarangFormViewModel = viewModel(
     }
 
     if (tanyaHapus) {
-        DialogKonfirmasiHapus(
-            "Barang \"${vm.nama}\" akan dihapus.",
-            onYa = { vm.hapus(onSelesai) },
-            onTutup = { tanyaHapus = false },
-        )
+        DialogKonfirmasiHapus("\"${vm.nama}\" akan dihapus.", onYa = { vm.hapus(onSelesai) }, onTutup = { tanyaHapus = false })
     }
 }

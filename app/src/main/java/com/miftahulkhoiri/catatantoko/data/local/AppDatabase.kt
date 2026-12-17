@@ -6,13 +6,21 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 
 @Database(
-    entities = [BarangEntity::class, BelanjaEntity::class, PenjualanEntity::class],
-    version = 2,
+    entities = [
+        BarangEntity::class,
+        ProduksiEntity::class,
+        ProduksiBiayaEntity::class,
+        PengeluaranEntity::class,
+        PenjualanEntity::class,
+        PenjualanItemEntity::class,
+    ],
+    version = 3,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun barangDao(): BarangDao
-    abstract fun belanjaDao(): BelanjaDao
+    abstract fun produksiDao(): ProduksiDao
+    abstract fun pengeluaranDao(): PengeluaranDao
     abstract fun penjualanDao(): PenjualanDao
 
     companion object {
@@ -28,10 +36,11 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     NAMA_DATABASE,
                 )
-                    // Versi 1 hanya kerangka kosong (belum ada data nyata),
-                    // jadi aman dibuat ulang. Mulai v0.1 wajib pakai Migration.
-                    .fallbackToDestructiveMigrationFrom(true, 1)
+                    // Versi 1-2 hanya APK uji coba awal, aman dibuat ulang.
+                    // Mulai rilis v0.1 wajib memakai Migration.
+                    .fallbackToDestructiveMigrationFrom(true, 1, 2)
                     .build().also { instance = it }
             }
+
     }
 }
