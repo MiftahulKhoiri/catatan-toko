@@ -56,6 +56,9 @@ import com.miftahulkhoiri.catatantoko.ui.keUtcTengahMalam
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Switch
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.FilterChip
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -344,5 +347,41 @@ fun BarisSakelar(judul: String, keterangan: String, nilai: Boolean, onUbah: (Boo
             Text(keterangan, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Switch(checked = nilai, onCheckedChange = onUbah)
+    }
+}
+
+/** Satuan yang sering dipakai, untuk dipilih cepat. */
+val SATUAN_UMUM = listOf("kg", "gram", "ons", "liter", "ml", "biji", "butir", "bungkus", "ikat", "karung", "botol", "porsi", "pcs")
+
+/**
+ * Satuan lain yang bisa dipakai untuk mengisi jumlah, beserta pengalinya ke [satuan] asli.
+ * Contoh: bahan dalam kg bisa diisi gram (× 0,001).
+ */
+fun pilihanKonversi(satuan: String): List<Pair<String, Double>> = when (satuan.trim().lowercase()) {
+    "kg", "kilo", "kilogram" -> listOf(satuan to 1.0, "gram" to 0.001, "ons" to 0.1)
+    "gram", "gr", "g" -> listOf(satuan to 1.0, "kg" to 1000.0, "ons" to 100.0)
+    "ons" -> listOf(satuan to 1.0, "gram" to 0.01, "kg" to 10.0)
+    "liter", "l", "ltr" -> listOf(satuan to 1.0, "ml" to 0.001)
+    "ml" -> listOf(satuan to 1.0, "liter" to 1000.0)
+    else -> listOf(satuan to 1.0)
+}
+
+/** Kolom satuan: ketuk pilihan cepat, atau ketik sendiri. */
+@Composable
+fun KolomSatuan(nilai: String, onUbah: (String) -> Unit, modifier: Modifier = Modifier, keterangan: String? = null) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        KolomTeks("Satuan", nilai, onUbah, keterangan = keterangan ?: "Pilih di bawah atau ketik sendiri")
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            SATUAN_UMUM.forEach { s ->
+                FilterChip(
+                    selected = nilai.trim().equals(s, ignoreCase = true),
+                    onClick = { onUbah(s) },
+                    label = { Text(s) },
+                )
+            }
+        }
     }
 }

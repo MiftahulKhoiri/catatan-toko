@@ -134,10 +134,7 @@ fun FormPengeluaranScreen(
                     Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
                 }
                 if (vm.nama.isNotBlank() && !vm.bahanLama) {
-                    KolomTeks(
-                        "Satuan", vm.satuan, { vm.satuan = it },
-                        keterangan = "Bahan baru. Contoh satuan: kg, butir, bungkus, liter",
-                    )
+                    KolomSatuan(vm.satuan, { vm.satuan = it }, keterangan = "Bahan baru: pilih satuannya")
                 }
             } else {
                 KolomTeks("Nama belanja/biaya", vm.nama, { vm.nama = it })

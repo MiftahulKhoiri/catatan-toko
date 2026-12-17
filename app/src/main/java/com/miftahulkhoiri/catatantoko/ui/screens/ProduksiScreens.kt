@@ -152,7 +152,7 @@ fun FormProduksiScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             KolomTeks(
-                                "Dipakai", baris.jumlah, { baris.jumlah = it }, Modifier.weight(1f), desimal = true,
+                                "Dipakai (${baris.satuanIsi ?: satuan})", baris.jumlah, { baris.jumlah = it }, Modifier.weight(1f), desimal = true,
                                 awalan = null,
                                 keterangan = sisa?.let { "Sisa ${formatJumlah(it)} $satuan" },
                             )
@@ -165,7 +165,25 @@ fun FormProduksiScreen(
                                 )
                             }
                         }
-                        val j = parseJumlah(baris.jumlah)
+                        val konversi = pilihanKonversi(satuan)
+                        if (konversi.size > 1) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("Isi dalam:", style = MaterialTheme.typography.bodySmall, modifier = Modifier.align(Alignment.CenterVertically))
+                                konversi.forEach { (nama, f) ->
+                                    androidx.compose.material3.FilterChip(
+                                        selected = (baris.satuanIsi ?: satuan) == nama,
+                                        onClick = { baris.satuanIsi = nama; baris.faktor = f },
+                                        label = { Text(nama) },
+                                    )
+                                }
+                            }
+                            if (baris.faktor != 1.0) {
+                                baris.jumlahBahan()?.let {
+                                    Petunjuk("= ${formatJumlah(it)} $satuan")
+                                }
+                            }
+                        }
+                        val j = baris.jumlahBahan()
                         if (sisa != null && j != null && j > sisa) {
                             Text(
                                 "Melebihi sisa stok. Catat belanjanya dulu jika ada yang belum dicatat.",
