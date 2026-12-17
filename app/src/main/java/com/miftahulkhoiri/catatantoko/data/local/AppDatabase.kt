@@ -4,21 +4,26 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
         BarangEntity::class,
+        BahanEntity::class,
+        ProduksiBahanEntity::class,
         ProduksiEntity::class,
         ProduksiBiayaEntity::class,
         PengeluaranEntity::class,
         PenjualanEntity::class,
         PenjualanItemEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun barangDao(): BarangDao
+    abstract fun bahanDao(): BahanDao
     abstract fun produksiDao(): ProduksiDao
     abstract fun pengeluaranDao(): PengeluaranDao
     abstract fun penjualanDao(): PenjualanDao
@@ -39,8 +44,59 @@ abstract class AppDatabase : RoomDatabase() {
                     // Versi 1-2 hanya APK uji coba awal, aman dibuat ulang.
                     // Mulai rilis v0.1 wajib memakai Migration.
                     .fallbackToDestructiveMigrationFrom(true, 1, 2)
+                    .addMigrations(MIGRASI_3_4)
                     .build().also { instance = it }
             }
 
+        /**
+         * v0.1.x -> v0.2: daftar bahan + stok bahan + bahan yang dipakai produksi.
+         * Belanja bahan lama otomatis dimasukkan ke daftar bahan (dikelompokkan per nama).
+         */
+        val MIGRASI_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `bahan` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`nama` TEXT NOT NULL, `satuan` TEXT NOT NULL, `hargaTerakhir` INTEGER NOT NULL, " +
+                        "`stokAwal` REAL NOT NULL, `dibuatPada` INTEGER NOT NULL)",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `produksi_bahan` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`produksiId` INTEGER NOT NULL, `bahanId` INTEGER, `nama` TEXT NOT NULL, " +
+                        "`jumlah` REAL NOT NULL, `hargaSatuan` INTEGER NOT NULL, " +
+                        "FOREIGN KEY(`produksiId`) REFERENCES `produksi`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_produksi_bahan_produksiId` ON `produksi_bahan` (`produksiId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_produksi_bahan_bahanId` ON `produksi_bahan` (`bahanId`)")
+                db.execSQL("ALTER TABLE `pengeluaran` ADD COLUMN `bahanId` INTEGER")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_pengeluaran_bahanId` ON `pengeluaran` (`bahanId`)")
+
+                isiBahanDariBelanja(db)
+            }
+        }
+
+        /** Belanja bahan yang belum terhubung -> daftar bahan (dikelompokkan per nama). */
+        fun isiBahanDariBelanja(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                INSERT INTO bahan (nama, satuan, hargaTerakhir, stokAwal, dibuatPada)
+                SELECT TRIM(p.nama), 'pcs',
+                       (SELECT p2.hargaSatuan FROM pengeluaran p2
+                        WHERE p2.kategori = 'bahan' AND LOWER(TRIM(p2.nama)) = LOWER(TRIM(p.nama))
+                        ORDER BY p2.tanggal DESC, p2.id DESC LIMIT 1),
+                       0, MIN(p.tanggal)
+                FROM pengeluaran p
+                WHERE p.kategori = 'bahan' AND p.bahanId IS NULL AND TRIM(p.nama) != ''
+                  AND NOT EXISTS (SELECT 1 FROM bahan x WHERE LOWER(x.nama) = LOWER(TRIM(p.nama)))
+                GROUP BY LOWER(TRIM(p.nama))
+                """.trimIndent(),
+            )
+            db.execSQL(
+                """
+                UPDATE pengeluaran SET bahanId =
+                    (SELECT b.id FROM bahan b WHERE LOWER(b.nama) = LOWER(TRIM(pengeluaran.nama)) LIMIT 1)
+                WHERE kategori = 'bahan' AND bahanId IS NULL
+                """.trimIndent(),
+            )
+        }
     }
 }

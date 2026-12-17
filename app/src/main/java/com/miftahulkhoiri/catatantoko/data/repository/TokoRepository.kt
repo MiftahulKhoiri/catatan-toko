@@ -2,6 +2,9 @@ package com.miftahulkhoiri.catatantoko.data.repository
 
 import androidx.room.withTransaction
 import com.miftahulkhoiri.catatantoko.data.local.AppDatabase
+import com.miftahulkhoiri.catatantoko.data.local.BahanDenganStok
+import com.miftahulkhoiri.catatantoko.data.local.BahanEntity
+import com.miftahulkhoiri.catatantoko.data.local.ProduksiBahanEntity
 import com.miftahulkhoiri.catatantoko.data.local.BarangDenganStok
 import com.miftahulkhoiri.catatantoko.data.local.BarangEntity
 import com.miftahulkhoiri.catatantoko.data.local.Kategori
@@ -18,6 +21,7 @@ import kotlinx.coroutines.flow.Flow
  */
 class TokoRepository(private val db: AppDatabase) {
     private val barangDao = db.barangDao()
+    private val bahanDao = db.bahanDao()
     private val produksiDao = db.produksiDao()
     private val pengeluaranDao = db.pengeluaranDao()
     private val penjualanDao = db.penjualanDao()
@@ -36,28 +40,65 @@ class TokoRepository(private val db: AppDatabase) {
         return true
     }
 
+    // ---- Bahan ----
+    fun semuaBahan(): Flow<List<BahanDenganStok>> = bahanDao.semuaDenganStok()
+    suspend fun cariBahan(id: Long) = bahanDao.cariDenganStok(id)
+
+    /** null jika nama sudah dipakai bahan lain. */
+    suspend fun simpanBahan(b: BahanEntity): Long? {
+        val sama = bahanDao.cariNama(b.nama)
+        if (sama != null && sama.id != b.id) return null
+        return if (b.id == 0L) bahanDao.tambah(b) else { bahanDao.ubah(b); b.id }
+    }
+
+    /** Bahan dihapus dari daftar; catatan belanja & produksi lama tetap ada. */
+    suspend fun hapusBahan(id: Long) {
+        db.withTransaction {
+            bahanDao.lepasDariBelanja(id)
+            bahanDao.lepasDariProduksi(id)
+            bahanDao.cari(id)?.let { bahanDao.hapus(it) }
+        }
+    }
+
+    private suspend fun perbaruiHargaBahan(id: Long?) {
+        if (id == null) return
+        bahanDao.hargaBelanjaTerbaru(id)?.let { bahanDao.ubahHarga(id, it) }
+    }
+
     // ---- Produksi ----
     fun semuaProduksi() = produksiDao.semua()
     suspend fun cariProduksi(id: Long) = produksiDao.cari(id)
     suspend fun biayaProduksi(id: Long) = produksiDao.biaya(id)
+    suspend fun bahanProduksi(id: Long) = produksiDao.bahan(id)
     suspend fun produksiTerakhir(barangId: Long) = produksiDao.terakhirUntuk(barangId)
 
-    suspend fun simpanProduksi(p: ProduksiEntity, biaya: List<Pair<String, Long>>) {
+    suspend fun simpanProduksi(
+        p: ProduksiEntity,
+        bahan: List<ProduksiBahanEntity>,
+        biaya: List<Pair<String, Long>>,
+    ) {
         db.withTransaction {
             val id = if (p.id == 0L) produksiDao.tambah(p) else { produksiDao.ubah(p); p.id }
+            produksiDao.hapusBahan(id)
+            produksiDao.tambahBahan(bahan.map { it.copy(id = 0, produksiId = id) })
             produksiDao.hapusBiaya(id)
             produksiDao.tambahBiaya(biaya.map { ProduksiBiayaEntity(produksiId = id, nama = it.first, biaya = it.second) })
-            // Modal per satuan barang = biaya produksi terakhir / hasil.
+            // Modal per satuan barang = (bahan + biaya lain) produksi terakhir / hasil.
             val terakhir = produksiDao.terakhirUntuk(p.barangId)
             if (terakhir != null && terakhir.hasil > 0) {
-                val total = produksiDao.biaya(terakhir.id).sumOf { it.biaya }
+                val total = produksiDao.biaya(terakhir.id).sumOf { it.biaya } +
+                    produksiDao.bahan(terakhir.id).sumOf { it.biaya }
                 barangDao.ubahModal(p.barangId, Math.round(total / terakhir.hasil))
             }
         }
     }
 
     suspend fun hapusProduksi(id: Long) {
-        produksiDao.cari(id)?.let { produksiDao.hapus(it) }
+        db.withTransaction {
+            produksiDao.hapusBahan(id)
+            produksiDao.hapusBiaya(id)
+            produksiDao.cari(id)?.let { produksiDao.hapus(it) }
+        }
     }
 
     fun totalBiayaProduksi(dari: Long, sampai: Long) = produksiDao.totalBiaya(dari, sampai)
@@ -66,17 +107,34 @@ class TokoRepository(private val db: AppDatabase) {
     fun semuaPengeluaran() = pengeluaranDao.semua()
     suspend fun cariPengeluaran(id: Long) = pengeluaranDao.cari(id)
 
-    suspend fun simpanPengeluaran(p: PengeluaranEntity) {
+    /**
+     * Untuk belanja bahan: nama bahan dicari di daftar bahan (tidak peduli huruf besar/kecil),
+     * kalau belum ada otomatis ditambahkan. Harga bahan ikut belanja terbaru.
+     */
+    suspend fun simpanPengeluaran(p: PengeluaranEntity, satuanBahanBaru: String = "pcs") {
         db.withTransaction {
-            if (p.id == 0L) pengeluaranDao.tambah(p) else pengeluaranDao.ubah(p)
-            if (p.kategori == Kategori.DAGANGAN && p.barangId != null) {
-                barangDao.ubahModal(p.barangId, p.hargaSatuan)
+            val lama = if (p.id != 0L) pengeluaranDao.cari(p.id) else null
+            var data = p
+            if (p.kategori == Kategori.BAHAN) {
+                val bahanId = bahanDao.cariNama(p.nama)?.id
+                    ?: bahanDao.tambah(BahanEntity(nama = p.nama.trim(), satuan = satuanBahanBaru.ifBlank { "pcs" }))
+                data = p.copy(bahanId = bahanId)
+            } else {
+                data = p.copy(bahanId = null)
             }
+            if (data.id == 0L) pengeluaranDao.tambah(data) else pengeluaranDao.ubah(data)
+            if (data.kategori == Kategori.DAGANGAN && data.barangId != null) {
+                barangDao.ubahModal(data.barangId, data.hargaSatuan)
+            }
+            perbaruiHargaBahan(data.bahanId)
+            if (lama?.bahanId != data.bahanId) perbaruiHargaBahan(lama?.bahanId)
         }
     }
 
     suspend fun hapusPengeluaran(id: Long) {
-        pengeluaranDao.cari(id)?.let { pengeluaranDao.hapus(it) }
+        db.withTransaction {
+            pengeluaranDao.cari(id)?.let { pengeluaranDao.hapus(it); perbaruiHargaBahan(it.bahanId) }
+        }
     }
 
     fun totalPengeluaran(dari: Long, sampai: Long) = pengeluaranDao.totalPerKategori(dari, sampai)

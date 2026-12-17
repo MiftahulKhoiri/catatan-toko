@@ -43,7 +43,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.miftahulkhoiri.catatantoko.data.local.BahanDenganStok
 import com.miftahulkhoiri.catatantoko.data.local.BarangDenganStok
+import com.miftahulkhoiri.catatantoko.ui.formatRupiah
 import com.miftahulkhoiri.catatantoko.ui.formatJumlah
 import com.miftahulkhoiri.catatantoko.ui.formatTanggal
 import com.miftahulkhoiri.catatantoko.ui.formatJam
@@ -247,6 +249,71 @@ fun DialogPilihBarang(
             }
         },
         confirmButton = { TextButton(onClick = onBarangBaru) { Text("+ Barang baru") } },
+        dismissButton = { TextButton(onClick = onTutup) { Text("Tutup") } },
+    )
+}
+
+/**
+ * Dialog cari & pilih bahan dari daftar belanja.
+ * [onBaru] diisi jika boleh menambah bahan baru dengan nama yang diketik.
+ */
+@Composable
+fun DialogPilihBahan(
+    semua: List<BahanDenganStok>,
+    onPilih: (BahanDenganStok) -> Unit,
+    onTutup: () -> Unit,
+    onBaru: ((String) -> Unit)? = null,
+    pesanKosong: String = "Belum ada bahan.",
+    judul: String = "Pilih bahan",
+) {
+    var cari by remember { mutableStateOf("") }
+    val q = cari.trim()
+    val hasil = semua.filter { it.bahan.nama.contains(q, ignoreCase = true) }
+    val samaPersis = semua.any { it.bahan.nama.equals(q, ignoreCase = true) }
+    AlertDialog(
+        onDismissRequest = onTutup,
+        title = { Text(judul) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = cari,
+                    onValueChange = { cari = it },
+                    placeholder = { Text(if (onBaru != null) "Cari atau ketik nama baru" else "Cari nama bahan") },
+                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (onBaru != null && q.isNotEmpty() && !samaPersis) {
+                    ListItem(
+                        headlineContent = { Text("+ Tambah \"$q\"") },
+                        supportingContent = { Text("Bahan baru, disimpan ke daftar") },
+                        modifier = Modifier.clickable { onBaru(q) },
+                    )
+                }
+                if (hasil.isEmpty() && (onBaru == null || q.isEmpty())) {
+                    Text(
+                        if (semua.isEmpty()) pesanKosong else "Bahan tidak ditemukan.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    )
+                }
+                LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                    items(hasil, key = { it.bahan.id }) { b ->
+                        ListItem(
+                            headlineContent = { Text(b.bahan.nama) },
+                            supportingContent = {
+                                Text(
+                                    "Sisa ${formatJumlah(b.stok)} ${b.bahan.satuan}" +
+                                        if (b.bahan.hargaTerakhir > 0) " · ${formatRupiah(b.bahan.hargaTerakhir)}/${b.bahan.satuan}" else "",
+                                )
+                            },
+                            modifier = Modifier.clickable { onPilih(b) },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {},
         dismissButton = { TextButton(onClick = onTutup) { Text("Tutup") } },
     )
 }

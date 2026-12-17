@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.Uri
 import androidx.room.withTransaction
 import com.miftahulkhoiri.catatantoko.data.local.AppDatabase
+import com.miftahulkhoiri.catatantoko.data.local.BahanEntity
+import com.miftahulkhoiri.catatantoko.data.local.ProduksiBahanEntity
 import com.miftahulkhoiri.catatantoko.data.local.BarangEntity
 import com.miftahulkhoiri.catatantoko.data.local.PengeluaranEntity
 import com.miftahulkhoiri.catatantoko.data.local.PenjualanEntity
@@ -30,6 +32,8 @@ class Cadangan(context: Context, private val pengaturan: Pengaturan) {
 
     suspend fun buat(tujuan: Uri): Ringkasan = withContext(Dispatchers.IO) {
         val barang = db.barangDao().semuaList()
+        val bahan = db.bahanDao().semuaList()
+        val produksiBahan = db.produksiDao().semuaBahanList()
         val produksi = db.produksiDao().semuaList()
         val biaya = db.produksiDao().semuaBiayaList()
         val pengeluaran = db.pengeluaranDao().semuaList()
@@ -50,6 +54,14 @@ class Cadangan(context: Context, private val pengaturan: Pengaturan) {
                     .put("stokAwal", it.stokAwal).put("stokMinimum", it.stokMinimum)
                     .put("dijual", it.dijual).put("lacakStok", it.lacakStok).put("dibuatPada", it.dibuatPada)
             }))
+            .put("bahan", JSONArray(bahan.map {
+                JSONObject().put("id", it.id).put("nama", it.nama).put("satuan", it.satuan)
+                    .put("hargaTerakhir", it.hargaTerakhir).put("stokAwal", it.stokAwal).put("dibuatPada", it.dibuatPada)
+            }))
+            .put("produksiBahan", JSONArray(produksiBahan.map {
+                JSONObject().put("id", it.id).put("produksiId", it.produksiId).put("bahanId", it.bahanId ?: JSONObject.NULL)
+                    .put("nama", it.nama).put("jumlah", it.jumlah).put("hargaSatuan", it.hargaSatuan)
+            }))
             .put("produksi", JSONArray(produksi.map {
                 JSONObject().put("id", it.id).put("tanggal", it.tanggal).put("barangId", it.barangId)
                     .put("hasil", it.hasil).put("catatan", it.catatan)
@@ -61,6 +73,7 @@ class Cadangan(context: Context, private val pengaturan: Pengaturan) {
                 JSONObject().put("id", it.id).put("tanggal", it.tanggal).put("kategori", it.kategori)
                     .put("nama", it.nama).put("jumlah", it.jumlah).put("hargaSatuan", it.hargaSatuan)
                     .put("barangId", it.barangId ?: JSONObject.NULL).put("catatan", it.catatan)
+                    .put("bahanId", it.bahanId ?: JSONObject.NULL)
             }))
             .put("penjualan", JSONArray(nota.map {
                 JSONObject().put("id", it.id).put("tanggal", it.tanggal).put("catatan", it.catatan)
@@ -105,6 +118,21 @@ class Cadangan(context: Context, private val pengaturan: Pengaturan) {
                 id = it.getLong("id"), tanggal = it.getLong("tanggal"), kategori = it.getString("kategori"),
                 nama = it.optString("nama"), jumlah = it.optDouble("jumlah", 1.0), hargaSatuan = it.optLong("hargaSatuan"),
                 barangId = if (it.isNull("barangId")) null else it.getLong("barangId"), catatan = it.optString("catatan"),
+                bahanId = if (!it.has("bahanId") || it.isNull("bahanId")) null else it.getLong("bahanId"),
+            )
+        }
+        val bahan = arr("bahan").map {
+            BahanEntity(
+                id = it.getLong("id"), nama = it.getString("nama"), satuan = it.optString("satuan", "pcs"),
+                hargaTerakhir = it.optLong("hargaTerakhir"), stokAwal = it.optDouble("stokAwal", 0.0),
+                dibuatPada = it.optLong("dibuatPada", System.currentTimeMillis()),
+            )
+        }
+        val produksiBahan = arr("produksiBahan").map {
+            ProduksiBahanEntity(
+                id = it.getLong("id"), produksiId = it.getLong("produksiId"),
+                bahanId = if (it.isNull("bahanId")) null else it.getLong("bahanId"),
+                nama = it.optString("nama"), jumlah = it.optDouble("jumlah", 0.0), hargaSatuan = it.optLong("hargaSatuan"),
             )
         }
         val nota = arr("penjualan").map { PenjualanEntity(it.getLong("id"), it.getLong("tanggal"), it.optString("catatan")) }
@@ -118,16 +146,22 @@ class Cadangan(context: Context, private val pengaturan: Pengaturan) {
                 execSQL("DELETE FROM penjualan_item")
                 execSQL("DELETE FROM penjualan")
                 execSQL("DELETE FROM pengeluaran")
+                execSQL("DELETE FROM produksi_bahan")
                 execSQL("DELETE FROM produksi_biaya")
                 execSQL("DELETE FROM produksi")
                 execSQL("DELETE FROM barang")
+                execSQL("DELETE FROM bahan")
             }
             db.barangDao().tambahSemua(barang)
+            db.bahanDao().tambahSemua(bahan)
             db.produksiDao().tambahSemua(produksi)
             db.produksiDao().tambahBiaya(biaya)
+            db.produksiDao().tambahBahan(produksiBahan)
             db.pengeluaranDao().tambahSemua(pengeluaran)
             db.penjualanDao().tambahSemua(nota)
             db.penjualanDao().tambahItem(item)
+            // Backup dari versi lama belum punya daftar bahan: buat dari catatan belanja bahan.
+            if (!json.has("bahan")) AppDatabase.isiBahanDariBelanja(db.openHelper.writableDatabase)
         }
         json.optJSONObject("pengaturan")?.let {
             pengaturan.simpan(it.optString("namaToko"), it.optLong("minimalBeli"))
@@ -136,6 +170,6 @@ class Cadangan(context: Context, private val pengaturan: Pengaturan) {
     }
 
     companion object {
-        const val FORMAT_VERSI = 1
+        const val FORMAT_VERSI = 2
     }
 }

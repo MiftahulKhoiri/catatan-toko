@@ -50,7 +50,7 @@ fun DaftarPengeluaranScreen(onBuka: (Long) -> Unit, vm: PengeluaranListViewModel
         val list = daftar ?: return@Scaffold
         if (list.isEmpty()) {
             LayarKosong(
-                "Belum ada belanja atau biaya.\nCatat di sini: bahan es teh, saos, kecap, gas, plastik, listrik, gaji, atau barang dagangan.",
+                "Belum ada belanja.\nCatat setiap belanja bahan di sini, mis. tepung 5 kg. Nama bahan tersimpan, jadi lain kali tinggal pilih. Biaya seperti gas, plastik, listrik juga dicatat di sini.",
                 Modifier.padding(padding),
             )
             return@Scaffold
@@ -86,7 +86,9 @@ fun FormPengeluaranScreen(
     vm: PengeluaranFormViewModel = viewModel(factory = PabrikVM.semua),
 ) {
     val semuaBarang by vm.semuaBarang.collectAsState()
+    val semuaBahan by vm.semuaBahan.collectAsState()
     var pilih by remember { mutableStateOf(false) }
+    var pilihBahan by remember { mutableStateOf(false) }
     var tanyaHapus by remember { mutableStateOf(false) }
     val dagangan = vm.kategori == Kategori.DAGANGAN
 
@@ -116,7 +118,7 @@ fun FormPengeluaranScreen(
             }
             Text(
                 when (vm.kategori) {
-                    Kategori.BAHAN -> "Bahan yang tidak dicatat di produksi, mis. teh & gula untuk es teh, saos, kecap."
+                    Kategori.BAHAN -> "Bahan untuk dimasak/dijual, mis. tepung, daging, telur, teh. Masuk ke stok bahan dan bisa dipilih di Produksi."
                     Kategori.OPERASIONAL -> "Biaya usaha, mis. gas, plastik/kemasan, listrik, gaji, sewa."
                     else -> "Barang yang dibeli untuk dijual lagi. Stok barang bertambah otomatis."
                 },
@@ -127,11 +129,24 @@ fun FormPengeluaranScreen(
                 KolomPilih("Barang", if (vm.barangId != null) vm.nama else "", onKetuk = { pilih = true }) {
                     Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
                 }
+            } else if (vm.kategori == Kategori.BAHAN) {
+                KolomPilih("Nama bahan", vm.nama, onKetuk = { pilihBahan = true }) {
+                    Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+                }
+                if (vm.nama.isNotBlank() && !vm.bahanLama) {
+                    KolomTeks(
+                        "Satuan", vm.satuan, { vm.satuan = it },
+                        keterangan = "Bahan baru. Contoh satuan: kg, butir, bungkus, liter",
+                    )
+                }
             } else {
                 KolomTeks("Nama belanja/biaya", vm.nama, { vm.nama = it })
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                KolomTeks("Jumlah", vm.jumlah, { vm.jumlah = it }, Modifier.weight(1f), desimal = true)
+                KolomTeks(
+                    "Jumlah", vm.jumlah, { vm.jumlah = it }, Modifier.weight(1f), desimal = true,
+                    keterangan = if (vm.kategori == Kategori.BAHAN && vm.nama.isNotBlank()) vm.satuan else null,
+                )
                 KolomTeks("Harga / satuan", vm.harga, { vm.harga = it }, Modifier.weight(1.4f), angka = true, awalan = "Rp ")
             }
             KolomTeks("Catatan (opsional)", vm.catatan, { vm.catatan = it })
@@ -147,6 +162,15 @@ fun FormPengeluaranScreen(
             onPilih = { vm.pilihBarang(it); pilih = false },
             onBarangBaru = { pilih = false; onBarangBaru() },
             onTutup = { pilih = false },
+        )
+    }
+    if (pilihBahan) {
+        DialogPilihBahan(
+            semua = semuaBahan,
+            onPilih = { vm.pilihBahan(it); pilihBahan = false },
+            onTutup = { pilihBahan = false },
+            onBaru = { vm.bahanBaru(it); pilihBahan = false },
+            pesanKosong = "Belum ada bahan. Ketik nama bahan di atas untuk menambah.",
         )
     }
     if (tanyaHapus) {

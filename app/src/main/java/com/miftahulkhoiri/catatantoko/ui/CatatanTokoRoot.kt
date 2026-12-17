@@ -21,6 +21,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.miftahulkhoiri.catatantoko.ui.navigation.RuteForm
 import com.miftahulkhoiri.catatantoko.ui.navigation.Tujuan
+import com.miftahulkhoiri.catatantoko.ui.screens.BahanFormScreen
 import com.miftahulkhoiri.catatantoko.ui.screens.BarangFormScreen
 import com.miftahulkhoiri.catatantoko.ui.screens.DaftarPengeluaranScreen
 import com.miftahulkhoiri.catatantoko.ui.screens.DaftarPenjualanScreen
@@ -83,10 +84,17 @@ fun CatatanTokoRoot() {
             composable(Tujuan.Jual.rute) { DaftarPenjualanScreen(onBuka = { navController.navigate(RuteForm.jual(it)) }) }
             composable(Tujuan.Produksi.rute) { DaftarProduksiScreen(onBuka = { navController.navigate(RuteForm.produksi(it)) }) }
             composable(Tujuan.Belanja.rute) { DaftarPengeluaranScreen(onBuka = { navController.navigate(RuteForm.belanja(it)) }) }
-            composable(Tujuan.Produk.rute) { ProdukScreen(onBukaBarang = bukaBarang) }
+            composable(Tujuan.Produk.rute) {
+                ProdukScreen(onBukaBarang = bukaBarang, onBukaBahan = { navController.navigate(RuteForm.bahan(it)) })
+            }
 
             composable(RuteForm.BARANG, arguments = idArg) { BarangFormScreen(onSelesai = kembali) }
-            composable(RuteForm.PRODUKSI, arguments = idArg) { FormProduksiScreen(onSelesai = kembali, onBarangBaru = barangBaru) }
+            composable(RuteForm.BAHAN, arguments = idArg) { BahanFormScreen(onSelesai = kembali) }
+            composable(RuteForm.PRODUKSI, arguments = idArg) { FormProduksiScreen(
+                    onSelesai = kembali,
+                    onBarangBaru = barangBaru,
+                    onBahanBaru = { navController.navigate(RuteForm.bahan()) },
+                ) }
             composable(RuteForm.BELANJA, arguments = idArg) { FormPengeluaranScreen(onSelesai = kembali, onBarangBaru = barangBaru) }
             composable(RuteForm.JUAL, arguments = idArg) { KasirScreen(onSelesai = kembali, onProdukBaru = barangBaru) }
             composable(RuteForm.PENGATURAN) { PengaturanScreen(onKembali = kembali) }

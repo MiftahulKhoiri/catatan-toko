@@ -38,6 +38,8 @@ class EksporExcel(context: Context) {
         val namaBarang = barang.associate { it.barang.id to it.barang }
         val produksi = db.produksiDao().semuaList().sortedBy { it.tanggal }
         val biaya = db.produksiDao().semuaBiayaList().groupBy { it.produksiId }
+        val pakaiBahan = db.produksiDao().semuaBahanList().groupBy { it.produksiId }
+        val bahan = db.bahanDao().semuaDenganStok().first()
         val pengeluaran = db.pengeluaranDao().semuaList().sortedBy { it.tanggal }
         val nota = db.penjualanDao().semuaList().associateBy { it.id }
         val item = db.penjualanDao().semuaItemList().sortedBy { nota[it.penjualanId]?.tanggal ?: 0 }
@@ -56,14 +58,21 @@ class EksporExcel(context: Context) {
         )
         val lembarProduksi = Lembar(
             "Produksi",
-            listOf("Tanggal", "Jam", "Produk", "Hasil", "Satuan", "Total biaya", "Modal per satuan", "Rincian biaya", "Catatan"),
+            listOf(
+                "Tanggal", "Jam", "Produk", "Hasil", "Satuan", "Biaya bahan", "Biaya lain", "Total modal",
+                "Modal per satuan", "Bahan dipakai", "Rincian biaya lain", "Catatan",
+            ),
             produksi.map { p ->
                 val rinci = biaya[p.id].orEmpty()
-                val total = rinci.sumOf { it.biaya }
+                val bhn = pakaiBahan[p.id].orEmpty()
+                val lain = rinci.sumOf { it.biaya }
+                val biayaBahan = bhn.sumOf { it.biaya }
+                val total = lain + biayaBahan
                 val b = namaBarang[p.barangId]
                 listOf(
-                    tgl(p.tanggal), jam(p.tanggal), b?.nama, p.hasil, b?.satuan, total,
+                    tgl(p.tanggal), jam(p.tanggal), b?.nama, p.hasil, b?.satuan, biayaBahan, lain, total,
                     if (p.hasil > 0) Math.round(total / p.hasil) else 0,
+                    bhn.joinToString(", ") { "${it.nama} ${it.jumlah}" },
                     rinci.joinToString(", ") { "${it.nama} ${it.biaya}" }, p.catatan,
                 )
             },
@@ -86,6 +95,14 @@ class EksporExcel(context: Context) {
             },
         )
 
+        val lembarBahan = Lembar(
+            "Stok Bahan",
+            listOf("Nama", "Satuan", "Harga terbaru", "Stok awal", "Dibeli", "Dipakai", "Sisa"),
+            bahan.map {
+                listOf(it.bahan.nama, it.bahan.satuan, it.bahan.hargaTerakhir, it.bahan.stokAwal, it.dibeli, it.dipakai, it.stok)
+            },
+        )
+
         // Ringkasan laba per bulan.
         val pendapatan = item.groupBy { bulan(nota[it.penjualanId]?.tanggal ?: 0) }
             .mapValues { (_, v) -> v.sumOf { Math.round(it.jumlah * it.hargaSatuan) } }
@@ -95,7 +112,7 @@ class EksporExcel(context: Context) {
         val semuaBulan = (pendapatan.keys + modalProduksi.keys + belanja.keys).sorted()
         val lembarRingkas = Lembar(
             "Ringkasan bulanan",
-            listOf("Bulan", "Pendapatan", "Biaya produksi", "Belanja & biaya", "Laba bersih"),
+            listOf("Bulan", "Pendapatan", "Biaya lain produksi", "Belanja & biaya", "Laba bersih"),
             semuaBulan.map { m ->
                 val p = pendapatan[m] ?: 0
                 val mp = modalProduksi[m] ?: 0
@@ -105,7 +122,7 @@ class EksporExcel(context: Context) {
         )
 
         val keluar = app.contentResolver.openOutputStream(tujuan, "wt") ?: error("Tidak bisa menulis ke lokasi yang dipilih")
-        keluar.use { tulisXlsx(it, listOf(lembarRingkas, lembarJual, lembarProduksi, lembarBelanja, lembarProduk)) }
+        keluar.use { tulisXlsx(it, listOf(lembarRingkas, lembarJual, lembarProduksi, lembarBelanja, lembarBahan, lembarProduk)) }
     }
 
     private fun tulisXlsx(out: OutputStream, lembar: List<Lembar>) {
