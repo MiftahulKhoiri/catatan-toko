@@ -234,6 +234,10 @@ class ProduksiFormViewModel(savedState: SavedStateHandle, private val toko: Toko
     val semuaBarang = toko.semuaBarang().keState(this, emptyList())
     val semuaBahan = toko.semuaBahan().keState(this, emptyList())
     val bahan = mutableStateListOf<BarisBahan>()
+    /** true jika catatan ini disimpan sebagai "belum selesai". */
+    var draft by mutableStateOf(false)
+        private set
+
     /** Jumlah bahan di produksi ini sebelum diubah, supaya sisa stok yang ditampilkan benar. */
     private val pakaiAsli = mutableMapOf<Long, Double>()
 
@@ -249,7 +253,8 @@ class ProduksiFormViewModel(savedState: SavedStateHandle, private val toko: Toko
     init {
         if (!baru) viewModelScope.launch {
             toko.cariProduksi(id)?.let { p ->
-                tanggal = p.tanggal; barangId = p.barangId; hasil = teksJumlah(p.hasil); catatan = p.catatan
+                tanggal = p.tanggal; barangId = p.barangId; catatan = p.catatan; draft = p.draft
+                hasil = if (p.draft && p.hasil == 0.0) "" else teksJumlah(p.hasil)
                 val dipakai = toko.bahanProduksi(p.id)
                 dipakai.forEach { b -> b.bahanId?.let { pakaiAsli[it] = (pakaiAsli[it] ?: 0.0) + b.jumlah } }
                 isiBahan(dipakai, pakaiHargaLama = true)
@@ -325,15 +330,20 @@ class ProduksiFormViewModel(savedState: SavedStateHandle, private val toko: Toko
         return if (h > 0) Math.round(totalModal() / h) else null
     }
 
-    fun simpan(selesai: () -> Unit) {
+    /**
+     * [simpanDulu] = true: simpan sebagai belum selesai. Boleh belum lengkap (cukup pilih produk),
+     * dan belum dihitung ke stok/bahan/modal sampai disimpan selesai.
+     */
+    fun simpan(selesai: () -> Unit, simpanDulu: Boolean = false) {
         val h = parseJumlah(hasil)
         val rincian = biaya.filter { it.nama.isNotBlank() || (parseHarga(it.biaya) ?: 0) > 0 }
             .map { it.nama.trim().ifEmpty { "Biaya" } to (parseHarga(it.biaya) ?: 0L) }
         val bahanTidakValid = bahan.firstOrNull { (parseJumlah(it.jumlah) ?: 0.0) <= 0 }
         galat = when {
             barangId == 0L -> "Pilih produk yang dibuat dulu"
-            bahanTidakValid != null -> "Isi jumlah ${bahanTidakValid.nama} yang dipakai"
-            h == null || h <= 0 -> "Hasil produksi harus lebih dari 0"
+            simpanDulu -> null
+            bahanTidakValid != null -> "Isi jumlah ${bahanTidakValid.nama} yang dipakai, atau ketuk \"Simpan dulu\""
+            h == null || h <= 0 -> "Isi jumlah hasil produksi, atau ketuk \"Simpan dulu\""
             else -> null
         }
         if (galat != null || sibuk) return
@@ -341,11 +351,14 @@ class ProduksiFormViewModel(savedState: SavedStateHandle, private val toko: Toko
         val dipakai = bahan.map {
             ProduksiBahanEntity(
                 produksiId = id, bahanId = it.bahanId, nama = it.nama,
-                jumlah = parseJumlah(it.jumlah)!!, hargaSatuan = it.hargaSatuan,
+                jumlah = parseJumlah(it.jumlah) ?: 0.0, hargaSatuan = it.hargaSatuan,
             )
         }
         viewModelScope.launch {
-            toko.simpanProduksi(ProduksiEntity(id, tanggal, barangId, h!!, catatan.trim()), dipakai, rincian)
+            toko.simpanProduksi(
+                ProduksiEntity(id, tanggal, barangId, h ?: 0.0, catatan.trim(), draft = simpanDulu),
+                dipakai, rincian,
+            )
             selesai()
         }
     }

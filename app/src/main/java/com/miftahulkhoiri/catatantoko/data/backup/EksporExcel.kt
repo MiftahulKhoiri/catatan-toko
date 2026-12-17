@@ -36,7 +36,7 @@ class EksporExcel(context: Context) {
     suspend fun ekspor(tujuan: Uri) = withContext(Dispatchers.IO) {
         val barang = db.barangDao().semuaDenganStok().first()
         val namaBarang = barang.associate { it.barang.id to it.barang }
-        val produksi = db.produksiDao().semuaList().sortedBy { it.tanggal }
+        val produksi = db.produksiDao().semuaList().filter { !it.draft }.sortedBy { it.tanggal }
         val biaya = db.produksiDao().semuaBiayaList().groupBy { it.produksiId }
         val pakaiBahan = db.produksiDao().semuaBahanList().groupBy { it.produksiId }
         val bahan = db.bahanDao().semuaDenganStok().first()

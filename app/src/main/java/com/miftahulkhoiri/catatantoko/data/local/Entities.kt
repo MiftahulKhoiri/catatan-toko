@@ -54,6 +54,8 @@ data class ProduksiEntity(
     /** Jumlah hasil (dalam satuan barang). */
     val hasil: Double,
     val catatan: String = "",
+    /** true = belum selesai dicatat; tidak dihitung ke stok, pemakaian bahan, maupun modal. */
+    val draft: Boolean = false,
 )
 
 /** Rincian biaya satu produksi: bahan, gas, dll. */
@@ -82,6 +84,7 @@ data class ProduksiRingkas(
     val catatan: String,
     val biayaBahan: Long = 0,
     val rincianBahan: String = "",
+    val draft: Boolean = false,
 ) {
     /** Modal = bahan yang dipakai + biaya lain. */
     val totalModal: Long get() = totalBiaya + biayaBahan

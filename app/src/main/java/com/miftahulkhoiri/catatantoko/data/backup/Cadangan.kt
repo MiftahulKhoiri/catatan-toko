@@ -76,7 +76,7 @@ class Cadangan(context: Context, private val pengaturan: Pengaturan) {
             }))
             .put("produksi", JSONArray(produksi.map {
                 JSONObject().put("id", it.id).put("tanggal", it.tanggal).put("barangId", it.barangId)
-                    .put("hasil", it.hasil).put("catatan", it.catatan)
+                    .put("hasil", it.hasil).put("catatan", it.catatan).put("draft", it.draft)
             }))
             .put("produksiBiaya", JSONArray(biaya.map {
                 JSONObject().put("id", it.id).put("produksiId", it.produksiId).put("nama", it.nama).put("biaya", it.biaya)
@@ -121,7 +121,10 @@ class Cadangan(context: Context, private val pengaturan: Pengaturan) {
             )
         }
         val produksi = arr("produksi").map {
-            ProduksiEntity(it.getLong("id"), it.getLong("tanggal"), it.getLong("barangId"), it.getDouble("hasil"), it.optString("catatan"))
+            ProduksiEntity(
+                it.getLong("id"), it.getLong("tanggal"), it.getLong("barangId"), it.optDouble("hasil", 0.0), it.optString("catatan"),
+                draft = it.optBoolean("draft", false),
+            )
         }
         val biaya = arr("produksiBiaya").map {
             ProduksiBiayaEntity(it.getLong("id"), it.getLong("produksiId"), it.optString("nama"), it.optLong("biaya"))
@@ -200,6 +203,6 @@ class Cadangan(context: Context, private val pengaturan: Pengaturan) {
     }
 
     companion object {
-        const val FORMAT_VERSI = 4
+        const val FORMAT_VERSI = 5
     }
 }
