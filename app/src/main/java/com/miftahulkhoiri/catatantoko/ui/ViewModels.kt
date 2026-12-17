@@ -431,6 +431,14 @@ class PengaturanViewModel(
         pesan = "Pengaturan disimpan"
     }
 
+    // ---- Kunci aplikasi ----
+    val pinAktif: StateFlow<Boolean> = pengaturan.pinAktif
+    val biometrik: StateFlow<Boolean> = pengaturan.biometrik
+
+    fun aturPin(pin: String) { pengaturan.aturPin(pin); pesan = "PIN disimpan. Aplikasi akan terkunci saat dibuka." }
+    fun matikanPin() { pengaturan.aturPin(null); pesan = "Kunci aplikasi dimatikan" }
+    fun aturBiometrik(aktif: Boolean) = pengaturan.aturBiometrik(aktif)
+
     // ---- Backup ----
     var sibukBackup by mutableStateOf(false)
         private set
