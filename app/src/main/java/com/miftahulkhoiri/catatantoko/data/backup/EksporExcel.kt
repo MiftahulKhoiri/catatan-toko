@@ -47,14 +47,16 @@ class EksporExcel(context: Context) {
         val lembarJual = Lembar(
             "Penjualan",
             listOf("Tanggal", "Jam", "No nota", "Produk", "Jumlah", "Satuan", "Harga", "Total", "Catatan"),
-            item.map {
+            (item.map {
                 val n = nota[it.penjualanId]
                 val b = namaBarang[it.barangId]
-                listOf(
+                (n?.tanggal ?: 0L) to listOf(
                     n?.let { x -> tgl(x.tanggal) }, n?.let { x -> jam(x.tanggal) }, it.penjualanId,
                     b?.nama, it.jumlah, b?.satuan, it.hargaSatuan, Math.round(it.jumlah * it.hargaSatuan), n?.catatan,
                 )
-            },
+            } + nota.values.filter { it.totalManual > 0 }.map { n ->
+                n.tanggal to listOf<Any?>(tgl(n.tanggal), jam(n.tanggal), n.id, "Total pendapatan", null, null, null, n.totalManual, n.catatan)
+            }).sortedBy { it.first }.map { it.second },
         )
         val lembarProduksi = Lembar(
             "Produksi",
@@ -106,6 +108,11 @@ class EksporExcel(context: Context) {
         // Ringkasan laba per bulan.
         val pendapatan = item.groupBy { bulan(nota[it.penjualanId]?.tanggal ?: 0) }
             .mapValues { (_, v) -> v.sumOf { Math.round(it.jumlah * it.hargaSatuan) } }
+            .toMutableMap()
+        nota.values.filter { it.totalManual > 0 }.forEach { n ->
+            val m = bulan(n.tanggal)
+            pendapatan[m] = (pendapatan[m] ?: 0L) + n.totalManual
+        }
         val modalProduksi = produksi.groupBy { bulan(it.tanggal) }
             .mapValues { (_, v) -> v.sumOf { p -> biaya[p.id].orEmpty().sumOf { it.biaya } } }
         val belanja = pengeluaran.groupBy { bulan(it.tanggal) }.mapValues { (_, v) -> v.sumOf { it.total } }
