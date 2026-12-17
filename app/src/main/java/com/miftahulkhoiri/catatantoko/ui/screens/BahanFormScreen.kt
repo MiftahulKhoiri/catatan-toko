@@ -43,6 +43,14 @@ fun BahanFormScreen(onSelesai: () -> Unit, vm: BahanFormViewModel = viewModel(fa
             Modifier.padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            Card(Modifier.fillMaxWidth()) {
+                Text(
+                    "Halaman ini hanya untuk daftar nama bahan. Untuk mencatat pembelian (mis. 1 karung 50 kg), " +
+                        "pakai tab Belanja: stok dan harga bahan terisi otomatis dari sana.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(16.dp),
+                )
+            }
             KolomTeks("Nama bahan", vm.nama, { vm.nama = it }, keterangan = "Contoh: Tepung tapioka, Daging ayam, Telur")
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 KolomTeks(
@@ -55,15 +63,15 @@ fun BahanFormScreen(onSelesai: () -> Unit, vm: BahanFormViewModel = viewModel(fa
                 )
             }
             KolomTeks(
-                "Stok awal", vm.stokAwal, { vm.stokAwal = it }, desimal = true,
-                keterangan = "Isi jika sudah punya bahan ini sebelum mulai mencatat",
+                "Sisa lama (opsional)", vm.stokAwal, { vm.stokAwal = it }, desimal = true,
+                keterangan = "Hanya untuk bahan yang sudah ada di dapur sebelum mulai memakai aplikasi. Kosongkan jika tidak ada.",
             )
             vm.info?.let { d ->
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("Sisa stok: ${formatJumlah(d.stok)} ${d.bahan.satuan}", fontWeight = FontWeight.Bold)
                         Text(
-                            "Stok awal ${formatJumlah(d.bahan.stokAwal)} + dibeli ${formatJumlah(d.dibeli)} − dipakai produksi ${formatJumlah(d.dipakai)}",
+                            "Sisa lama ${formatJumlah(d.bahan.stokAwal)} + dibeli ${formatJumlah(d.dibeli)} − dipakai produksi ${formatJumlah(d.dipakai)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
