@@ -470,6 +470,12 @@ class PengeluaranFormViewModel(savedState: SavedStateHandle, private val toko: T
 
 class NotaListViewModel(toko: TokoRepository) : ViewModel() {
     val daftar: StateFlow<List<NotaRingkas>?> = toko.semuaNota().keState(this, null)
+    private val hari = rentangHariIni()
+    /** Total pendapatan & jumlah nota hari ini. */
+    val hariIni: StateFlow<Pair<Long, Int>> = toko.semuaNota().map { semua ->
+        val ini = semua.filter { it.tanggal >= hari.dari && it.tanggal < hari.sampai }
+        ini.sumOf { it.total } to ini.size
+    }.keState(this, 0L to 0)
 }
 
 class KasirViewModel(

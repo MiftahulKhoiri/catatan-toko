@@ -45,19 +45,33 @@ import com.miftahulkhoiri.catatantoko.ui.formatWaktu
 @Composable
 fun DaftarPenjualanScreen(onBuka: (Long) -> Unit, vm: NotaListViewModel = viewModel(factory = PabrikVM.semua)) {
     val daftar by vm.daftar.collectAsState()
+    val hariIni by vm.hariIni.collectAsState()
     Scaffold(
         topBar = { BilahAtas("Penjualan") },
         floatingActionButton = { TombolCatat("Jual") { onBuka(0) } },
     ) { padding ->
         val list = daftar ?: return@Scaffold
-        if (list.isEmpty()) {
-            LayarKosong(
-                "Belum ada penjualan.\nKetuk \"Jual\", pilih barang yang dibeli pembeli, lalu simpan.",
-                Modifier.padding(padding),
-            )
-            return@Scaffold
+        Column(Modifier.padding(padding).fillMaxSize()) {
+        Surface(
+            color = MaterialTheme.colorScheme.primaryContainer,
+            shape = MaterialTheme.shapes.large,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        ) {
+            Column(Modifier.padding(16.dp)) {
+                Text("Pendapatan hari ini", style = MaterialTheme.typography.labelLarge)
+                Text(
+                    formatRupiah(hariIni.first),
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text("${hariIni.second} catatan penjualan", style = MaterialTheme.typography.bodySmall)
+            }
         }
-        LazyColumn(Modifier.padding(padding), contentPadding = PaddingValues(bottom = 88.dp)) {
+        if (list.isEmpty()) {
+            LayarKosong("Belum ada penjualan.\nKetuk \"Jual\", pilih barang yang dibeli pembeli, lalu simpan.")
+            return@Column
+        }
+        LazyColumn(contentPadding = PaddingValues(bottom = 88.dp)) {
             items(list, key = { it.id }) { n ->
                 ListItem(
                     headlineContent = { Text(n.rincian.ifBlank { "(kosong)" }) },
@@ -71,6 +85,7 @@ fun DaftarPenjualanScreen(onBuka: (Long) -> Unit, vm: NotaListViewModel = viewMo
                 )
                 HorizontalDivider()
             }
+        }
         }
     }
 }
