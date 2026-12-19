@@ -16,6 +16,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -47,6 +48,8 @@ fun PengaturanScreen(onKembali: () -> Unit, vm: PengaturanViewModel = viewModel(
     }
     var tanyaPulihkan by remember { mutableStateOf<android.net.Uri?>(null) }
     var aturPin by remember { mutableStateOf(false) }
+    /** 0 = tidak tampil, 1 = peringatan + tawaran backup, 2 = konfirmasi akhir. */
+    var tanyaReset by remember { mutableStateOf(0) }
     val pinAktif by vm.pinAktif.collectAsState()
     val bio by vm.biometrik.collectAsState()
     val context = LocalContext.current
@@ -131,6 +134,20 @@ fun PengaturanScreen(onKembali: () -> Unit, vm: PengaturanViewModel = viewModel(
                 )
             }
 
+            Bagian("Mulai dari awal") {
+                Text(
+                    "Menghapus SEMUA catatan: belanja, bahan, produksi, produk, penjualan, dan rombong. " +
+                        "Nama toko, PIN, dan pengaturan lain tetap. Buat backup dulu supaya data lama bisa dipulihkan.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedButton(
+                    onClick = { tanyaReset = 1 },
+                    enabled = !vm.sibukBackup,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Hapus semua data", color = MaterialTheme.colorScheme.error) }
+            }
+
             Bagian("Update aplikasi") {
                 Text("Versi terpasang: ${vm.versiTerpasang}")
                 vm.statusUpdate?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
@@ -178,6 +195,52 @@ fun PengaturanScreen(onKembali: () -> Unit, vm: PengaturanViewModel = viewModel(
                 }
             }
         }
+    }
+
+    if (tanyaReset == 1) {
+        AlertDialog(
+            onDismissRequest = { tanyaReset = 0 },
+            title = { Text("⚠ Hapus semua data?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Semua catatan akan hilang dan tidak bisa dikembalikan, kecuali Anda punya file backup.")
+                    if (vm.sudahBackup) {
+                        Text("✓ Backup sudah dibuat.", color = MaterialTheme.colorScheme.primary)
+                    } else {
+                        Text("Anda belum membuat backup. Sangat disarankan backup dulu.", color = MaterialTheme.colorScheme.error)
+                        Button(
+                            onClick = { pilihSimpanBackup.launch(vm.namaFileBackup()) },
+                            enabled = !vm.sibukBackup,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("Backup dulu") }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { tanyaReset = 2 }) { Text("Lanjut hapus", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { tanyaReset = 0 }) { Text("Batal") } },
+        )
+    }
+    if (tanyaReset == 2) {
+        var ketik by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { tanyaReset = 0 },
+            title = { Text("Yakin hapus semua?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Ketik HAPUS untuk memastikan.")
+                    OutlinedTextField(value = ketik, onValueChange = { ketik = it }, singleLine = true)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { tanyaReset = 0; vm.hapusSemuaData() },
+                    enabled = ketik.trim().equals("HAPUS", ignoreCase = true),
+                ) { Text("Hapus semua", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { tanyaReset = 0 }) { Text("Batal") } },
+        )
     }
 
     tanyaPulihkan?.let { uri ->

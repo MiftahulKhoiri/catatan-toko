@@ -20,7 +20,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         JualanRombongEntity::class,
         JualanRombongItemEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -47,7 +47,7 @@ abstract class AppDatabase : RoomDatabase() {
                     // Versi 1-2 hanya APK uji coba awal, aman dibuat ulang.
                     // Mulai rilis v0.1 wajib memakai Migration.
                     .fallbackToDestructiveMigrationFrom(true, 1, 2)
-                    .addMigrations(MIGRASI_3_4, MIGRASI_4_5, MIGRASI_5_6, MIGRASI_6_7)
+                    .addMigrations(MIGRASI_3_4, MIGRASI_4_5, MIGRASI_5_6, MIGRASI_6_7, MIGRASI_7_8)
                     .build().also { instance = it }
             }
 
@@ -109,6 +109,13 @@ abstract class AppDatabase : RoomDatabase() {
         val MIGRASI_6_7 = object : Migration(6, 7) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `produksi` ADD COLUMN `draft` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        /** v0.5 -> v0.6: simpan total belanja yang dibayar (tanpa selisih pembulatan). */
+        val MIGRASI_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `pengeluaran` ADD COLUMN `totalBayar` INTEGER NOT NULL DEFAULT 0")
             }
         }
 

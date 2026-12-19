@@ -179,6 +179,18 @@ class TokoRepository(private val db: AppDatabase) {
         }
     }
 
+    /** Hapus SEMUA catatan (pengaturan seperti nama toko & PIN tetap). */
+    suspend fun hapusSemuaData() {
+        db.withTransaction {
+            db.openHelper.writableDatabase.apply {
+                listOf(
+                    "jualan_rombong_item", "jualan_rombong", "penjualan_item", "penjualan",
+                    "produksi_bahan", "produksi_biaya", "produksi", "pengeluaran", "bahan", "barang",
+                ).forEach { execSQL("DELETE FROM $it") }
+            }
+        }
+    }
+
     fun totalPendapatan(dari: Long, sampai: Long) = penjualanDao.totalPendapatan(dari, sampai)
     fun penjualanPerProduk(dari: Long, sampai: Long) = penjualanDao.perProduk(dari, sampai)
 }
