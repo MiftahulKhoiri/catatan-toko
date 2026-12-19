@@ -40,6 +40,9 @@ import com.miftahulkhoiri.catatantoko.ui.PengeluaranListViewModel
 import com.miftahulkhoiri.catatantoko.ui.formatJumlah
 import com.miftahulkhoiri.catatantoko.ui.formatRupiah
 import com.miftahulkhoiri.catatantoko.ui.formatWaktu
+import androidx.compose.material3.Surface
+import com.miftahulkhoiri.catatantoko.ui.formatJam
+import com.miftahulkhoiri.catatantoko.ui.formatTanggal
 
 @Composable
 fun DaftarPengeluaranScreen(onBuka: (Long) -> Unit, vm: PengeluaranListViewModel = viewModel(factory = PabrikVM.semua)) {
@@ -56,25 +59,48 @@ fun DaftarPengeluaranScreen(onBuka: (Long) -> Unit, vm: PengeluaranListViewModel
             )
             return@Scaffold
         }
+        val zona = java.time.ZoneId.systemDefault()
+        val perHari = list.groupBy { java.time.Instant.ofEpochMilli(it.tanggal).atZone(zona).toLocalDate() }
         LazyColumn(Modifier.padding(padding), contentPadding = PaddingValues(bottom = 88.dp)) {
-            items(list, key = { it.id }) { p ->
-                ListItem(
-                    headlineContent = { Text(p.nama) },
-                    supportingContent = {
-                        Text(
-                            buildString {
-                                append(formatWaktu(p.tanggal)).append(" · ").append(Kategori.label(p.kategori))
-                                if (p.jumlah != 1.0) append(" · ${formatJumlah(p.jumlah)} × ${formatRupiah(p.hargaSatuan)}")
-                                if (p.catatan.isNotBlank()) append("\n${p.catatan}")
-                            },
-                        )
-                    },
-                    trailingContent = {
-                        Text("−" + formatRupiah(p.total), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.error)
-                    },
-                    modifier = Modifier.clickable { onBuka(p.id) },
-                )
-                HorizontalDivider()
+            perHari.forEach { (hari, isi) ->
+                item(key = "h$hari") {
+                    Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(formatTanggal(isi.first().tanggal), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text("${isi.size} catatan", style = MaterialTheme.typography.bodySmall)
+                            }
+                            Text(
+                                "−" + formatRupiah(isi.sumOf { it.total }),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                }
+                items(isi, key = { it.id }) { p ->
+                    ListItem(
+                        headlineContent = { Text(p.nama) },
+                        supportingContent = {
+                            Text(
+                                buildString {
+                                    append(formatJam(p.tanggal)).append(" · ").append(Kategori.label(p.kategori))
+                                    if (p.jumlah != 1.0) append(" · ${formatJumlah(p.jumlah)} × ${formatRupiah(p.hargaSatuan)}")
+                                    if (p.catatan.isNotBlank()) append("\n${p.catatan}")
+                                },
+                            )
+                        },
+                        trailingContent = {
+                            Text("−" + formatRupiah(p.total), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.error)
+                        },
+                        modifier = Modifier.clickable { onBuka(p.id) },
+                    )
+                    HorizontalDivider()
+                }
             }
         }
     }

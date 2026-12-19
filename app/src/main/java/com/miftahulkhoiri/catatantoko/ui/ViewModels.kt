@@ -72,7 +72,7 @@ object PabrikVM {
         initializer { RombongFormViewModel(createSavedStateHandle(), toko) }
         initializer { KasirViewModel(createSavedStateHandle(), toko, pengaturan) }
         initializer { LaporanViewModel(toko, pengaturan) }
-        initializer { PengaturanViewModel(pengaturan, app.container.pembaru, app.container.cadangan, app.container.eksporExcel) }
+        initializer { PengaturanViewModel(pengaturan, app.container.pembaru, app.container.cadangan, app.container.eksporExcel, toko) }
     }
 }
 
@@ -496,7 +496,7 @@ class PengeluaranFormViewModel(savedState: SavedStateHandle, private val toko: T
                 PengeluaranEntity(
                     id = id, tanggal = tanggal, kategori = kategori, nama = nama.trim(),
                     jumlah = j!!, hargaSatuan = h!!, barangId = if (dagangan) barangId else null,
-                    catatan = catatan.trim(),
+                    catatan = catatan.trim(), totalBayar = total(),
                 ),
                 satuanBahanBaru = satuan.trim(),
             )
@@ -773,7 +773,18 @@ class PengaturanViewModel(
     private val pembaru: Pembaru,
     private val cadangan: Cadangan,
     private val eksporExcel: EksporExcel,
+    private val toko: TokoRepository,
 ) : ViewModel() {
+    /** true setelah backup berhasil dibuat di sesi ini. */
+    var sudahBackup by mutableStateOf(false)
+        private set
+
+    fun hapusSemuaData() = jalankanBackup {
+        toko.hapusSemuaData()
+        sudahBackup = false
+        "Semua data sudah dihapus. Aplikasi siap dipakai dari awal."
+    }
+
     var namaToko by mutableStateOf(pengaturan.namaToko.value)
     var minimalBeli by mutableStateOf(pengaturan.minimalBeli.value.takeIf { it > 0 }?.toString() ?: "")
     /** Pesan singkat untuk ditampilkan (snackbar). */
@@ -809,6 +820,7 @@ class PengaturanViewModel(
 
     fun buatBackup(uri: Uri) = jalankanBackup {
         val r = cadangan.buat(uri)
+        sudahBackup = true
         "Backup tersimpan: ${r.barang} produk, ${r.produksi} produksi, ${r.pengeluaran} belanja/biaya, ${r.penjualan} penjualan."
     }
 

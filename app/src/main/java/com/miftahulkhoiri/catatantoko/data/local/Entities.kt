@@ -173,8 +173,10 @@ data class PengeluaranEntity(
     val catatan: String = "",
     /** Hanya untuk kategori bahan: masuk ke stok bahan. */
     val bahanId: Long? = null,
+    /** Total yang benar-benar dibayar (> 0). Mencegah selisih pembulatan harga per satuan. */
+    val totalBayar: Long = 0,
 ) {
-    val total: Long get() = Math.round(jumlah * hargaSatuan)
+    val total: Long get() = if (totalBayar > 0) totalBayar else Math.round(jumlah * hargaSatuan)
 }
 
 /** Satu nota penjualan (bisa berisi beberapa barang). */

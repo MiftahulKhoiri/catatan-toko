@@ -151,7 +151,8 @@ interface PengeluaranDao {
 
     @Query(
         """
-        SELECT kategori, SUM(CAST(ROUND(jumlah * hargaSatuan) AS INTEGER)) AS total
+        SELECT kategori,
+               SUM(CASE WHEN totalBayar > 0 THEN totalBayar ELSE CAST(ROUND(jumlah * hargaSatuan) AS INTEGER) END) AS total
         FROM pengeluaran WHERE tanggal >= :dari AND tanggal < :sampai GROUP BY kategori
         """,
     )
