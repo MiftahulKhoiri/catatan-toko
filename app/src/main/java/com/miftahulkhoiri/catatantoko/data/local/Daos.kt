@@ -45,8 +45,9 @@ interface BarangDao {
 }
 
 private const val DIBELI_SQL = "COALESCE((SELECT SUM(jumlah) FROM pengeluaran WHERE bahanId = h.id), 0)"
-private const val DIPAKAI_SQL = "COALESCE((SELECT SUM(pb.jumlah) FROM produksi_bahan pb " +
-    "JOIN produksi p ON p.id = pb.produksiId WHERE pb.bahanId = h.id AND p.draft = 0), 0)"
+private const val DIPAKAI_SQL = "(COALESCE((SELECT SUM(pb.jumlah) FROM produksi_bahan pb " +
+    "JOIN produksi p ON p.id = pb.produksiId WHERE pb.bahanId = h.id AND p.draft = 0), 0) " +
+    "+ COALESCE((SELECT SUM(jumlah) FROM pemakaian WHERE bahanId = h.id), 0))"
 
 @Dao
 interface BahanDao {
@@ -80,6 +81,9 @@ interface BahanDao {
 
     @Query("UPDATE produksi_bahan SET bahanId = NULL WHERE bahanId = :id")
     suspend fun lepasDariProduksi(id: Long)
+
+    @Query("UPDATE pemakaian SET bahanId = NULL WHERE bahanId = :id")
+    suspend fun lepasDariPemakaian(id: Long)
 
     @Query("SELECT * FROM bahan") suspend fun semuaList(): List<BahanEntity>
     @Insert suspend fun tambahSemua(list: List<BahanEntity>)
@@ -123,6 +127,15 @@ interface ProduksiDao {
     @Query("SELECT * FROM produksi_bahan WHERE produksiId = :produksiId ORDER BY id")
     suspend fun bahan(produksiId: Long): List<ProduksiBahanEntity>
 
+    @Query(
+        "SELECT pb.bahanId, pb.nama, pb.jumlah, pb.hargaSatuan, p.tanggal FROM produksi_bahan pb " +
+            "JOIN produksi p ON p.id = pb.produksiId WHERE p.draft = 0",
+    )
+    fun bahanTerpakai(): Flow<List<BahanTerpakai>>
+
+    @Query("SELECT p.tanggal, pb.biaya FROM produksi_biaya pb JOIN produksi p ON p.id = pb.produksiId WHERE p.draft = 0")
+    fun biayaBertanggal(): Flow<List<BiayaBertanggal>>
+
     @Query("SELECT * FROM produksi_bahan") suspend fun semuaBahanList(): List<ProduksiBahanEntity>
     @Insert suspend fun tambahBahan(list: List<ProduksiBahanEntity>)
 
@@ -139,6 +152,21 @@ interface ProduksiDao {
 
     @Query("DELETE FROM produksi_biaya WHERE produksiId = :produksiId")
     suspend fun hapusBiaya(produksiId: Long)
+}
+
+@Dao
+interface PemakaianDao {
+    @Query("SELECT * FROM pemakaian ORDER BY tanggal DESC, id DESC")
+    fun semua(): Flow<List<PemakaianEntity>>
+
+    @Query("SELECT * FROM pemakaian WHERE id = :id")
+    suspend fun cari(id: Long): PemakaianEntity?
+
+    @Query("SELECT * FROM pemakaian") suspend fun semuaList(): List<PemakaianEntity>
+    @Insert suspend fun tambahSemua(list: List<PemakaianEntity>)
+    @Insert suspend fun tambah(p: PemakaianEntity): Long
+    @Update suspend fun ubah(p: PemakaianEntity)
+    @Delete suspend fun hapus(p: PemakaianEntity)
 }
 
 @Dao

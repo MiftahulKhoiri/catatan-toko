@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.ui.Alignment
@@ -46,6 +47,7 @@ import com.miftahulkhoiri.catatantoko.ui.formatRupiah
 fun LaporanScreen(
     onBukaBarang: (Long) -> Unit,
     onPengaturan: () -> Unit,
+    onKembali: (() -> Unit)? = null,
     vm: LaporanViewModel = viewModel(factory = PabrikVM.semua),
 ) {
     val state by vm.state.collectAsState()
@@ -56,7 +58,14 @@ fun LaporanScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(namaToko.ifBlank { "Laporan" }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                title = { Text(if (onKembali != null) "Laporan" else namaToko.ifBlank { "Laporan" }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = {
+                    if (onKembali != null) {
+                        IconButton(onClick = onKembali) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali")
+                        }
+                    }
+                },
                 actions = {
                     IconButton(onClick = onPengaturan) { Icon(Icons.Outlined.Settings, contentDescription = "Pengaturan") }
                 },

@@ -19,8 +19,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PenjualanItemEntity::class,
         JualanRombongEntity::class,
         JualanRombongItemEntity::class,
+        PemakaianEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -30,6 +31,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun pengeluaranDao(): PengeluaranDao
     abstract fun penjualanDao(): PenjualanDao
     abstract fun rombongDao(): RombongDao
+    abstract fun pemakaianDao(): PemakaianDao
 
     companion object {
         private const val NAMA_DATABASE = "catatan_toko.db"
@@ -47,7 +49,7 @@ abstract class AppDatabase : RoomDatabase() {
                     // Versi 1-2 hanya APK uji coba awal, aman dibuat ulang.
                     // Mulai rilis v0.1 wajib memakai Migration.
                     .fallbackToDestructiveMigrationFrom(true, 1, 2)
-                    .addMigrations(MIGRASI_3_4, MIGRASI_4_5, MIGRASI_5_6, MIGRASI_6_7, MIGRASI_7_8)
+                    .addMigrations(MIGRASI_3_4, MIGRASI_4_5, MIGRASI_5_6, MIGRASI_6_7, MIGRASI_7_8, MIGRASI_8_9)
                     .build().also { instance = it }
             }
 
@@ -116,6 +118,19 @@ abstract class AppDatabase : RoomDatabase() {
         val MIGRASI_7_8 = object : Migration(7, 8) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `pengeluaran` ADD COLUMN `totalBayar` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        /** v0.6 -> v0.7: catatan pemakaian bahan harian (tanpa produksi). */
+        val MIGRASI_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `pemakaian` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`tanggal` INTEGER NOT NULL, `bahanId` INTEGER, `nama` TEXT NOT NULL, `jumlah` REAL NOT NULL, " +
+                        "`hargaSatuan` INTEGER NOT NULL, `catatan` TEXT NOT NULL)",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_pemakaian_tanggal` ON `pemakaian` (`tanggal`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_pemakaian_bahanId` ON `pemakaian` (`bahanId`)")
             }
         }
 

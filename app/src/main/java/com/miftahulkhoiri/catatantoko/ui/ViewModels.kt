@@ -72,6 +72,8 @@ object PabrikVM {
         initializer { RombongFormViewModel(createSavedStateHandle(), toko) }
         initializer { KasirViewModel(createSavedStateHandle(), toko, pengaturan) }
         initializer { LaporanViewModel(toko, pengaturan) }
+        initializer { HariIniViewModel(toko, pengaturan) }
+        initializer { PemakaianFormViewModel(createSavedStateHandle(), toko) }
         initializer { PengaturanViewModel(pengaturan, app.container.pembaru, app.container.cadangan, app.container.eksporExcel, toko) }
     }
 }
@@ -405,7 +407,16 @@ class PengeluaranFormViewModel(savedState: SavedStateHandle, private val toko: T
     var beliKemasan by mutableStateOf(false)
     var namaKemasan by mutableStateOf("pak")
     var isiKemasan by mutableStateOf("")
-    val kemasanAktif: Boolean get() = beliKemasan && kategori == Kategori.BAHAN && nama.isNotBlank()
+    val kemasanAktif: Boolean get() = beliKemasan && kategori == Kategori.BAHAN
+
+    /** Pilih cara beli: null = biasa (per satuan), atau nama kemasan (dus, karung, ...). */
+    fun pilihCaraBeli(kemasan: String?) {
+        beliKemasan = kemasan != null
+        if (kemasan == null) return
+        namaKemasan = kemasan
+        // Bahan baru: tebak satuan isinya.
+        if (!bahanLama) satuan = if (kemasan == "karung") "kg" else "bungkus"
+    }
 
     /** Jumlah dalam satuan bahan (mis. 5 pak × 10 = 50 bungkus). */
     fun jumlahSatuan(): Double? {

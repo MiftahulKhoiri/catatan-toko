@@ -167,37 +167,35 @@ fun FormPengeluaranScreen(
                 KolomTeks("Nama belanja/biaya", vm.nama, { vm.nama = it })
             }
             val satuanBahan = if (vm.kategori == Kategori.BAHAN && vm.nama.isNotBlank()) vm.satuan.ifBlank { "satuan" } else "satuan"
-            if (vm.kategori == Kategori.BAHAN && vm.nama.isNotBlank()) {
-                BarisSakelar(
-                    "Beli per pak / dus / partai",
-                    "Nyalakan jika belinya per kemasan tapi dipakainya per $satuanBahan",
-                    vm.beliKemasan,
-                ) { vm.beliKemasan = it }
-            }
-            val satuanTeks = if (vm.kemasanAktif) vm.namaKemasan.ifBlank { "pak" } else satuanBahan
-            if (vm.kemasanAktif) {
+            if (vm.kategori == Kategori.BAHAN) {
+                Text("Cara beli", style = MaterialTheme.typography.labelLarge)
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    listOf("pak", "dus", "karton", "partai", "renteng", "karung").forEach { k ->
-                        FilterChip(selected = vm.namaKemasan == k, onClick = { vm.namaKemasan = k }, label = { Text(k) })
+                    FilterChip(selected = !vm.kemasanAktif, onClick = { vm.pilihCaraBeli(null) }, label = { Text("Biasa") })
+                    listOf("dus", "karton", "pak", "karung", "renteng", "partai").forEach { k ->
+                        FilterChip(
+                            selected = vm.kemasanAktif && vm.namaKemasan == k,
+                            onClick = { vm.pilihCaraBeli(k) },
+                            label = { Text("Per $k") },
+                        )
                     }
                 }
+            }
+            val satuanTeks = if (vm.kemasanAktif) vm.namaKemasan.ifBlank { "pak" } else satuanBahan
+            if (vm.kemasanAktif) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     KolomTeks("Jumlah ${vm.namaKemasan}", vm.jumlah, { vm.jumlah = it }, Modifier.weight(1f), desimal = true)
                     KolomTeks(
                         "Isi per ${vm.namaKemasan}", vm.isiKemasan, { vm.isiKemasan = it }, Modifier.weight(1f), desimal = true,
-                        keterangan = satuanBahan,
+                        keterangan = if (vm.namaKemasan == "karung") "Berapa $satuanBahan, mis. 50" else "Berapa $satuanBahan, mis. 40",
                     )
-                }
-                vm.jumlahSatuan()?.let {
-                    Text("= ${formatJumlah(it)} $satuanBahan masuk ke stok", fontWeight = FontWeight.SemiBold)
                 }
             } else {
                 KolomTeks(
                     "Jumlah dibeli", vm.jumlah, { vm.jumlah = it }, desimal = true,
-                    keterangan = if (vm.kategori == Kategori.BAHAN && vm.nama.isNotBlank()) "Dalam $satuanBahan, mis. 1 karung = 50 kg" else null,
+                    keterangan = if (vm.kategori == Kategori.BAHAN && vm.nama.isNotBlank()) "Dalam $satuanBahan" else null,
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -207,14 +205,27 @@ fun FormPengeluaranScreen(
             if (vm.pakaiTotal) {
                 KolomTeks(
                     "Harga total yang dibayar", vm.hargaTotal, { vm.hargaTotal = it }, angka = true, awalan = "Rp ",
-                    keterangan = vm.hargaSebelumnya?.let { "Belanja sebelumnya ${formatRupiah(it)}/$satuanTeks" },
+                    keterangan = vm.hargaSebelumnya?.let { "Belanja sebelumnya ${formatRupiah(it)}/$satuanBahan" },
                 )
             } else {
                 KolomTeks("Harga per $satuanTeks", vm.harga, { vm.harga = it }, angka = true, awalan = "Rp ")
             }
+            if (vm.kategori == Kategori.BAHAN && vm.total() > 0) {
+                Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("Dihitung otomatis", style = MaterialTheme.typography.labelMedium)
+                        vm.hargaPerSatuan()?.let { h ->
+                            Text("Harga per $satuanBahan: ${formatRupiah(h)}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        }
+                        vm.jumlahSatuan()?.let {
+                            Text("Stok bertambah ${formatJumlah(it)} $satuanBahan")
+                        }
+                    }
+                }
+            }
             KolomTeks("Catatan (opsional)", vm.catatan, { vm.catatan = it })
             Text("Total: ${formatRupiah(vm.total())}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            vm.hargaPerSatuan()?.let { h ->
+            if (vm.kategori != Kategori.BAHAN) vm.hargaPerSatuan()?.let { h ->
                 Text("Harga per $satuanBahan: ${formatRupiah(h)}", style = MaterialTheme.typography.titleMedium)
             }
             vm.galat?.let { Text(it, color = MaterialTheme.colorScheme.error) }
