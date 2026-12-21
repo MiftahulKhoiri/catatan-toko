@@ -109,7 +109,7 @@ object Kategori {
  * Nama disimpan permanen supaya tinggal dipilih saat belanja dan produksi.
  *
  * Stok TIDAK disimpan, tetapi dihitung:
- * stok = stokAwal + total dibeli (Belanja) - total dipakai (Produksi).
+ * stok = stokAwal + total dibeli (Belanja) - total dipakai (Produksi + Pakai).
  */
 @Entity(tableName = "bahan")
 data class BahanEntity(
@@ -149,6 +149,39 @@ data class ProduksiBahanEntity(
 ) {
     val biaya: Long get() = Math.round(jumlah * hargaSatuan)
 }
+
+/**
+ * Pemakaian bahan harian tanpa catatan produksi, mis. "kacang tanah 5 kg".
+ * Mengurangi stok bahan; nilainya (jumlah × harga saat itu) dihitung sebagai bahan terpakai.
+ */
+@Entity(tableName = "pemakaian", indices = [Index("tanggal"), Index("bahanId")])
+data class PemakaianEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val tanggal: Long,
+    /** null jika bahannya sudah dihapus dari daftar (nama tetap tersimpan). */
+    val bahanId: Long?,
+    val nama: String,
+    val jumlah: Double,
+    /** Harga per satuan saat dipakai (harga belanja terbaru). */
+    val hargaSatuan: Long,
+    val catatan: String = "",
+) {
+    val nilai: Long get() = Math.round(jumlah * hargaSatuan)
+}
+
+/** Bahan terpakai di produksi (yang sudah selesai), beserta tanggal produksinya. */
+data class BahanTerpakai(
+    val bahanId: Long?,
+    val nama: String,
+    val jumlah: Double,
+    val hargaSatuan: Long,
+    val tanggal: Long,
+) {
+    val nilai: Long get() = Math.round(jumlah * hargaSatuan)
+}
+
+/** Biaya lain produksi (gas, dll.) beserta tanggal produksinya. */
+data class BiayaBertanggal(val tanggal: Long, val biaya: Long)
 
 /**
  * Belanja & biaya di luar produksi: bahan (es teh, saos, kecap), operasional

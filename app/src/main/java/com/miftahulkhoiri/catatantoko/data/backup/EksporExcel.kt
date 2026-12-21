@@ -43,6 +43,7 @@ class EksporExcel(context: Context) {
         val rombong = db.rombongDao().semuaList().sortedBy { it.tanggal }
         val rombongItem = db.rombongDao().semuaItemList().groupBy { it.jualanId }
         val pengeluaran = db.pengeluaranDao().semuaList().sortedBy { it.tanggal }
+        val pemakaian = db.pemakaianDao().semuaList().sortedBy { it.tanggal }
         val nota = db.penjualanDao().semuaList().associateBy { it.id }
         val item = db.penjualanDao().semuaItemList().sortedBy { nota[it.penjualanId]?.tanggal ?: 0 }
 
@@ -86,6 +87,17 @@ class EksporExcel(context: Context) {
             listOf("Tanggal", "Jam", "Jenis", "Nama", "Jumlah", "Harga", "Total", "Catatan"),
             pengeluaran.map {
                 listOf(tgl(it.tanggal), jam(it.tanggal), Kategori.label(it.kategori), it.nama, it.jumlah, it.hargaSatuan, it.total, it.catatan)
+            },
+        )
+        val satuanBahan = bahan.associate { it.bahan.id to it.bahan.satuan }
+        val lembarPakai = Lembar(
+            "Pemakaian Bahan",
+            listOf("Tanggal", "Jam", "Bahan", "Jumlah", "Satuan", "Harga per satuan", "Nilai", "Catatan"),
+            pemakaian.map {
+                listOf(
+                    tgl(it.tanggal), jam(it.tanggal), it.nama, it.jumlah, it.bahanId?.let { b -> satuanBahan[b] },
+                    it.hargaSatuan, it.nilai, it.catatan,
+                )
             },
         )
         val lembarProduk = Lembar(
@@ -150,7 +162,7 @@ class EksporExcel(context: Context) {
         )
 
         val keluar = app.contentResolver.openOutputStream(tujuan, "wt") ?: error("Tidak bisa menulis ke lokasi yang dipilih")
-        keluar.use { tulisXlsx(it, listOf(lembarRingkas, lembarRombong, lembarJual, lembarProduksi, lembarBelanja, lembarBahan, lembarProduk)) }
+        keluar.use { tulisXlsx(it, listOf(lembarRingkas, lembarRombong, lembarJual, lembarProduksi, lembarBelanja, lembarPakai, lembarBahan, lembarProduk)) }
     }
 
     private fun tulisXlsx(out: OutputStream, lembar: List<Lembar>) {

@@ -26,7 +26,10 @@ import com.miftahulkhoiri.catatantoko.ui.screens.BarangFormScreen
 import com.miftahulkhoiri.catatantoko.ui.screens.DaftarPengeluaranScreen
 import com.miftahulkhoiri.catatantoko.ui.screens.DaftarPenjualanScreen
 import com.miftahulkhoiri.catatantoko.ui.screens.DaftarProduksiScreen
+import com.miftahulkhoiri.catatantoko.ui.screens.FormPemakaianScreen
 import com.miftahulkhoiri.catatantoko.ui.screens.FormPengeluaranScreen
+import com.miftahulkhoiri.catatantoko.ui.screens.HariIniScreen
+import com.miftahulkhoiri.catatantoko.ui.screens.TabelHarianScreen
 import com.miftahulkhoiri.catatantoko.ui.screens.FormProduksiScreen
 import com.miftahulkhoiri.catatantoko.ui.screens.KasirScreen
 import com.miftahulkhoiri.catatantoko.ui.screens.LaporanScreen
@@ -74,15 +77,49 @@ fun CatatanTokoRoot() {
     ) { innerPadding ->
         NavHost(
             navController = navController,
-            startDestination = Tujuan.Laporan.rute,
+            startDestination = Tujuan.HariIni.rute,
             modifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding),
         ) {
             val bukaBarang: (Long) -> Unit = { navController.navigate(RuteForm.barang(it)) }
             val barangBaru: () -> Unit = { navController.navigate(RuteForm.barang()) }
 
-            composable(Tujuan.Laporan.rute) {
-                LaporanScreen(onBukaBarang = bukaBarang, onPengaturan = { navController.navigate(RuteForm.PENGATURAN) })
+            composable(Tujuan.HariIni.rute) {
+                HariIniScreen(
+                    onBelanja = { navController.navigate(RuteForm.belanja()) },
+                    onPakai = { navController.navigate(RuteForm.pakai()) },
+                    onPendapatan = { navController.navigate(RuteForm.pendapatan()) },
+                    onBukaCatatan = { c ->
+                        navController.navigate(
+                            when (c.jenis) {
+                                JenisCatatan.BELANJA -> RuteForm.belanja(c.id)
+                                JenisCatatan.PAKAI -> RuteForm.pakai(c.id)
+                                JenisCatatan.PENDAPATAN -> RuteForm.pendapatan(c.id)
+                                JenisCatatan.JUAL -> RuteForm.jual(c.id)
+                                JenisCatatan.ROMBONG -> RuteForm.rombong(c.id)
+                            },
+                        )
+                    },
+                    onTabel = { navController.navigate(RuteForm.TABEL) },
+                    onLaporan = { navController.navigate(RuteForm.LAPORAN) },
+                    onStok = {
+                        navController.navigate(Tujuan.Produk.rute) {
+                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
+                    onPengaturan = { navController.navigate(RuteForm.PENGATURAN) },
+                )
             }
+            composable(RuteForm.LAPORAN) {
+                LaporanScreen(
+                    onBukaBarang = bukaBarang,
+                    onPengaturan = { navController.navigate(RuteForm.PENGATURAN) },
+                    onKembali = kembali,
+                )
+            }
+            composable(RuteForm.TABEL) { TabelHarianScreen(onKembali = kembali) }
+            composable(RuteForm.PAKAI, arguments = idArg) { FormPemakaianScreen(onSelesai = kembali) }
             composable(Tujuan.Jual.rute) {
                 DaftarPenjualanScreen(
                     onBuka = { navController.navigate(RuteForm.jual(it)) },

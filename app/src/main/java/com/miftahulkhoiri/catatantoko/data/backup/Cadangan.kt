@@ -9,6 +9,7 @@ import com.miftahulkhoiri.catatantoko.data.local.JualanRombongEntity
 import com.miftahulkhoiri.catatantoko.data.local.JualanRombongItemEntity
 import com.miftahulkhoiri.catatantoko.data.local.ProduksiBahanEntity
 import com.miftahulkhoiri.catatantoko.data.local.BarangEntity
+import com.miftahulkhoiri.catatantoko.data.local.PemakaianEntity
 import com.miftahulkhoiri.catatantoko.data.local.PengeluaranEntity
 import com.miftahulkhoiri.catatantoko.data.local.PenjualanEntity
 import com.miftahulkhoiri.catatantoko.data.local.PenjualanItemEntity
@@ -41,6 +42,7 @@ class Cadangan(context: Context, private val pengaturan: Pengaturan) {
         val produksi = db.produksiDao().semuaList()
         val biaya = db.produksiDao().semuaBiayaList()
         val pengeluaran = db.pengeluaranDao().semuaList()
+        val pemakaian = db.pemakaianDao().semuaList()
         val nota = db.penjualanDao().semuaList()
         val item = db.penjualanDao().semuaItemList()
 
@@ -86,6 +88,10 @@ class Cadangan(context: Context, private val pengaturan: Pengaturan) {
                     .put("nama", it.nama).put("jumlah", it.jumlah).put("hargaSatuan", it.hargaSatuan)
                     .put("barangId", it.barangId ?: JSONObject.NULL).put("catatan", it.catatan)
                     .put("bahanId", it.bahanId ?: JSONObject.NULL).put("totalBayar", it.totalBayar)
+            }))
+            .put("pemakaian", JSONArray(pemakaian.map {
+                JSONObject().put("id", it.id).put("tanggal", it.tanggal).put("bahanId", it.bahanId ?: JSONObject.NULL)
+                    .put("nama", it.nama).put("jumlah", it.jumlah).put("hargaSatuan", it.hargaSatuan).put("catatan", it.catatan)
             }))
             .put("penjualan", JSONArray(nota.map {
                 JSONObject().put("id", it.id).put("tanggal", it.tanggal).put("catatan", it.catatan)
@@ -165,6 +171,14 @@ class Cadangan(context: Context, private val pengaturan: Pengaturan) {
                 nama = it.optString("nama"), jumlah = it.optDouble("jumlah", 0.0), hargaSatuan = it.optLong("hargaSatuan"),
             )
         }
+        val pemakaian = arr("pemakaian").map {
+            PemakaianEntity(
+                id = it.getLong("id"), tanggal = it.getLong("tanggal"),
+                bahanId = if (it.isNull("bahanId")) null else it.getLong("bahanId"),
+                nama = it.optString("nama"), jumlah = it.optDouble("jumlah", 0.0),
+                hargaSatuan = it.optLong("hargaSatuan"), catatan = it.optString("catatan"),
+            )
+        }
         val nota = arr("penjualan").map { PenjualanEntity(it.getLong("id"), it.getLong("tanggal"), it.optString("catatan"), it.optLong("totalManual", 0)) }
         val item = arr("penjualanItem").map {
             PenjualanItemEntity(it.getLong("id"), it.getLong("penjualanId"), it.getLong("barangId"), it.getDouble("jumlah"), it.optLong("hargaSatuan"))
@@ -178,6 +192,7 @@ class Cadangan(context: Context, private val pengaturan: Pengaturan) {
                 execSQL("DELETE FROM penjualan_item")
                 execSQL("DELETE FROM penjualan")
                 execSQL("DELETE FROM pengeluaran")
+                execSQL("DELETE FROM pemakaian")
                 execSQL("DELETE FROM produksi_bahan")
                 execSQL("DELETE FROM produksi_biaya")
                 execSQL("DELETE FROM produksi")
@@ -190,6 +205,7 @@ class Cadangan(context: Context, private val pengaturan: Pengaturan) {
             db.produksiDao().tambahBiaya(biaya)
             db.produksiDao().tambahBahan(produksiBahan)
             db.pengeluaranDao().tambahSemua(pengeluaran)
+            db.pemakaianDao().tambahSemua(pemakaian)
             db.penjualanDao().tambahSemua(nota)
             db.penjualanDao().tambahItem(item)
             db.rombongDao().tambahSemua(rombong)
@@ -204,6 +220,6 @@ class Cadangan(context: Context, private val pengaturan: Pengaturan) {
     }
 
     companion object {
-        const val FORMAT_VERSI = 6
+        const val FORMAT_VERSI = 7
     }
 }

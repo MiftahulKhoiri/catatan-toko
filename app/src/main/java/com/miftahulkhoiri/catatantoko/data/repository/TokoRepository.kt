@@ -26,6 +26,7 @@ class TokoRepository(private val db: AppDatabase) {
     private val pengeluaranDao = db.pengeluaranDao()
     private val penjualanDao = db.penjualanDao()
     private val rombongDao = db.rombongDao()
+    private val pemakaianDao = db.pemakaianDao()
 
     // ---- Barang ----
     fun semuaBarang(): Flow<List<BarangDenganStok>> = barangDao.semuaDenganStok()
@@ -57,6 +58,7 @@ class TokoRepository(private val db: AppDatabase) {
         db.withTransaction {
             bahanDao.lepasDariBelanja(id)
             bahanDao.lepasDariProduksi(id)
+            bahanDao.lepasDariPemakaian(id)
             bahanDao.cari(id)?.let { bahanDao.hapus(it) }
         }
     }
@@ -100,6 +102,21 @@ class TokoRepository(private val db: AppDatabase) {
             produksiDao.hapusBiaya(id)
             produksiDao.cari(id)?.let { produksiDao.hapus(it) }
         }
+    }
+
+    fun bahanTerpakaiProduksi() = produksiDao.bahanTerpakai()
+    fun biayaProduksiBertanggal() = produksiDao.biayaBertanggal()
+
+    // ---- Pemakaian bahan harian ----
+    fun semuaPemakaian() = pemakaianDao.semua()
+    suspend fun cariPemakaian(id: Long) = pemakaianDao.cari(id)
+
+    suspend fun simpanPemakaian(p: com.miftahulkhoiri.catatantoko.data.local.PemakaianEntity) {
+        if (p.id == 0L) pemakaianDao.tambah(p) else pemakaianDao.ubah(p)
+    }
+
+    suspend fun hapusPemakaian(id: Long) {
+        pemakaianDao.cari(id)?.let { pemakaianDao.hapus(it) }
     }
 
     fun totalBiayaProduksi(dari: Long, sampai: Long) = produksiDao.totalBiaya(dari, sampai)
@@ -185,7 +202,7 @@ class TokoRepository(private val db: AppDatabase) {
             db.openHelper.writableDatabase.apply {
                 listOf(
                     "jualan_rombong_item", "jualan_rombong", "penjualan_item", "penjualan",
-                    "produksi_bahan", "produksi_biaya", "produksi", "pengeluaran", "bahan", "barang",
+                    "produksi_bahan", "produksi_biaya", "produksi", "pengeluaran", "pemakaian", "bahan", "barang",
                 ).forEach { execSQL("DELETE FROM $it") }
             }
         }
