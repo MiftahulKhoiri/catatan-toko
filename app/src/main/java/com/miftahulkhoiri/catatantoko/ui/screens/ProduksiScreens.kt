@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -64,7 +65,7 @@ fun DaftarProduksiScreen(onBuka: (Long) -> Unit, vm: ProduksiListViewModel = vie
         val list = daftar ?: return@Scaffold
         if (list.isEmpty()) {
             LayarKosong(
-                "Belum ada produksi.\nCatat setiap kali memasak satu adonan, mis. 300 pentol biasa: pilih bahan yang dipakai dari daftar belanja, lalu isi jumlah hasilnya. Hasilnya masuk ke stok siap jual.",
+                "Belum ada produksi.\nCatat setiap kali memasak satu adonan, mis. 300 pentol biasa: pilih bahan yang dipakai dari daftar belanja, lalu isi jumlah hasilnya. Hasilnya masuk ke stok siap jual.\n\nMembuat adonan atau bumbu dulu? Pilih \"Bahan setengah jadi\", nanti bisa dipakai sebagai bahan di produksi lain.",
                 Modifier.padding(padding),
             )
             return@Scaffold
@@ -82,6 +83,7 @@ fun DaftarProduksiScreen(onBuka: (Long) -> Unit, vm: ProduksiListViewModel = vie
                     supportingContent = {
                         Text(
                             buildString {
+                                if (p.setengahJadi) append("Bahan setengah jadi\n")
                                 append(formatWaktu(p.tanggal))
                                 append(" · modal ${formatRupiah(p.modalPerSatuan)}/${p.satuan}")
                                 if (p.rincianBahan.isNotBlank()) append("\nBahan: ${p.rincianBahan}")
@@ -109,9 +111,11 @@ fun FormProduksiScreen(
 ) {
     val semuaBarang by vm.semuaBarang.collectAsState()
     val semuaBahan by vm.semuaBahan.collectAsState()
-    val terpilih = semuaBarang.firstOrNull { it.barang.id == vm.barangId }
+    val terpilih = semuaBarang.firstOrNull { it.barang.id == vm.barangId }?.takeIf { !vm.setengahJadi }
+    val satuanHasil = if (vm.setengahJadi) vm.satuanHasilBahan.ifBlank { "satuan" } else terpilih?.barang?.satuan
     var pilih by remember { mutableStateOf(false) }
     var pilihBahan by remember { mutableStateOf(false) }
+    var pilihHasil by remember { mutableStateOf(false) }
     var tanyaHapus by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -128,13 +132,30 @@ fun FormProduksiScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             KolomTanggal(vm.tanggal) { vm.tanggal = it }
-            Judul("1. Produk yang dibuat")
-            KolomPilih("Pilih produk", terpilih?.barang?.nama ?: "", onKetuk = { pilih = true }) {
-                Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+            Judul("1. Yang dibuat")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = !vm.setengahJadi, onClick = { vm.setengahJadi = false }, label = { Text("Barang siap jual") })
+                FilterChip(selected = vm.setengahJadi, onClick = { vm.setengahJadi = true }, label = { Text("Bahan setengah jadi") })
+            }
+            if (vm.setengahJadi) {
+                Petunjuk("Mis. adonan atau bumbu. Hasilnya masuk ke stok bahan, lalu bisa dipilih sebagai bahan di produksi lain.")
+                KolomPilih("Nama bahan setengah jadi", vm.namaHasilBahan, onKetuk = { pilihHasil = true }) {
+                    Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+                }
+                if (vm.namaHasilBahan.isNotBlank() && vm.hasilBahanId == null) {
+                    KolomSatuan(
+                        vm.satuanHasilBahan, { vm.satuanHasilBahan = it },
+                        keterangan = "Sebaiknya kg. Saat dipakai tetap bisa ditakar gram.",
+                    )
+                }
+            } else {
+                KolomPilih("Pilih produk", terpilih?.barang?.nama ?: "", onKetuk = { pilih = true }) {
+                    Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+                }
             }
 
             Judul("2. Bahan yang dipakai")
-            Petunjuk("Pilih dari daftar belanja, lalu isi berapa yang dipakai. Stok bahan berkurang otomatis.")
+            Petunjuk("Pilih bahan belanja atau bahan setengah jadi, lalu isi berapa yang dipakai. Ketuk \"gram\" untuk takaran di bawah 1 kg.")
             vm.bahan.forEach { baris ->
                 val satuan = semuaBahan.firstOrNull { it.bahan.id == baris.bahanId }?.bahan?.satuan ?: baris.satuan
                 val sisa = vm.sisaStok(baris)
@@ -145,6 +166,15 @@ fun FormProduksiScreen(
                             IconButton(onClick = { vm.hapusBahan(baris) }) {
                                 Icon(Icons.Outlined.Close, contentDescription = "Hapus bahan")
                             }
+                        }
+                        if (baris.bahanId != null) {
+                            PilihTakaran(
+                                satuan = satuan,
+                                isiGram = semuaBahan.firstOrNull { it.bahan.id == baris.bahanId }?.bahan?.isiGram ?: 0.0,
+                                terpilih = baris.satuanIsi,
+                                onPilih = { nama, f -> baris.satuanIsi = nama; baris.faktor = f },
+                                onIsiGram = { vm.aturIsiGram(baris, it) },
+                            )
                         }
                         Row(
                             Modifier.padding(end = 12.dp),
@@ -165,23 +195,8 @@ fun FormProduksiScreen(
                                 )
                             }
                         }
-                        val konversi = pilihanKonversi(satuan)
-                        if (konversi.size > 1) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("Isi dalam:", style = MaterialTheme.typography.bodySmall, modifier = Modifier.align(Alignment.CenterVertically))
-                                konversi.forEach { (nama, f) ->
-                                    androidx.compose.material3.FilterChip(
-                                        selected = (baris.satuanIsi ?: satuan) == nama,
-                                        onClick = { baris.satuanIsi = nama; baris.faktor = f },
-                                        label = { Text(nama) },
-                                    )
-                                }
-                            }
-                            if (baris.faktor != 1.0) {
-                                baris.jumlahBahan()?.let {
-                                    Petunjuk("= ${formatJumlah(it)} $satuan")
-                                }
-                            }
+                        if (baris.faktor != 1.0) {
+                            baris.jumlahBahan()?.let { Petunjuk("= ${formatJumlah(it)} $satuan") }
                         }
                         val j = baris.jumlahBahan()
                         if (sisa != null && j != null && j > sisa) {
@@ -198,9 +213,8 @@ fun FormProduksiScreen(
 
             Judul("3. Hasil produksi")
             KolomTeks(
-                "Jumlah hasil", vm.hasil, { vm.hasil = it }, desimal = true,
-                keterangan = terpilih?.let { "Jumlah ${it.barang.satuan} yang jadi. Masuk ke stok siap jual." }
-                    ?: "Jumlah yang jadi. Masuk ke stok siap jual.",
+                "Jumlah hasil" + (satuanHasil?.let { " ($it)" } ?: ""), vm.hasil, { vm.hasil = it }, desimal = true,
+                keterangan = "Jumlah yang jadi. Masuk ke stok " + if (vm.setengahJadi) "bahan." else "siap jual.",
             )
 
             Judul("Biaya lain (opsional)")
@@ -223,7 +237,7 @@ fun FormProduksiScreen(
                     Text("Total modal: ${formatRupiah(vm.totalModal())}", style = MaterialTheme.typography.titleMedium)
                     val modal = vm.modalPerSatuan()
                     if (modal != null) {
-                        val satuan = terpilih?.barang?.satuan ?: "satuan"
+                        val satuan = satuanHasil ?: "satuan"
                         Text("Modal per $satuan: ${formatRupiah(modal)}", fontWeight = FontWeight.Bold)
                         val jual = terpilih?.barang?.hargaJual ?: 0
                         if (jual > 0) {
@@ -257,11 +271,24 @@ fun FormProduksiScreen(
     }
     if (pilihBahan) {
         DialogPilihBahan(
-            semua = semuaBahan.filter { b -> vm.bahan.none { it.bahanId == b.bahan.id } },
+            semua = semuaBahan.filter { b ->
+                vm.bahan.none { it.bahanId == b.bahan.id } && !(vm.setengahJadi && vm.hasilBahanId == b.bahan.id)
+            },
             onPilih = { vm.tambahBahan(it); pilihBahan = false },
             onTutup = { pilihBahan = false },
             onBaru = { pilihBahan = false; onBahanBaru() },
             pesanKosong = "Belum ada bahan. Catat belanja bahan dulu di tab Belanja.",
+        )
+    }
+    if (pilihHasil) {
+        DialogPilihBahan(
+            semua = semuaBahan.filter { it.bahan.setengahJadi },
+            onPilih = { vm.pilihHasilBahan(it); pilihHasil = false },
+            onTutup = { pilihHasil = false },
+            onBaru = { vm.hasilBahanBaru(it); pilihHasil = false },
+            pesanKosong = "Ketik namanya di atas, mis. Adonan pentol, lalu ketuk \"+ Tambah\".",
+            judul = "Bahan setengah jadi",
+            keteranganBaru = "Bahan setengah jadi baru",
         )
     }
     if (tanyaHapus) {

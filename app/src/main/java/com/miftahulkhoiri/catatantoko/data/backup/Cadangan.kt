@@ -63,6 +63,7 @@ class Cadangan(context: Context, private val pengaturan: Pengaturan) {
             .put("bahan", JSONArray(bahan.map {
                 JSONObject().put("id", it.id).put("nama", it.nama).put("satuan", it.satuan)
                     .put("hargaTerakhir", it.hargaTerakhir).put("stokAwal", it.stokAwal).put("dibuatPada", it.dibuatPada)
+                    .put("isiGram", it.isiGram).put("setengahJadi", it.setengahJadi)
             }))
             .put("rombong", JSONArray(rombong.map {
                 JSONObject().put("id", it.id).put("tanggal", it.tanggal).put("rombong", it.rombong)
@@ -77,7 +78,8 @@ class Cadangan(context: Context, private val pengaturan: Pengaturan) {
                     .put("nama", it.nama).put("jumlah", it.jumlah).put("hargaSatuan", it.hargaSatuan)
             }))
             .put("produksi", JSONArray(produksi.map {
-                JSONObject().put("id", it.id).put("tanggal", it.tanggal).put("barangId", it.barangId)
+                JSONObject().put("id", it.id).put("tanggal", it.tanggal).put("barangId", it.barangId ?: JSONObject.NULL)
+                    .put("hasilBahanId", it.hasilBahanId ?: JSONObject.NULL)
                     .put("hasil", it.hasil).put("catatan", it.catatan).put("draft", it.draft)
             }))
             .put("produksiBiaya", JSONArray(biaya.map {
@@ -128,8 +130,9 @@ class Cadangan(context: Context, private val pengaturan: Pengaturan) {
         }
         val produksi = arr("produksi").map {
             ProduksiEntity(
-                it.getLong("id"), it.getLong("tanggal"), it.getLong("barangId"), it.optDouble("hasil", 0.0), it.optString("catatan"),
-                draft = it.optBoolean("draft", false),
+                it.getLong("id"), it.getLong("tanggal"), if (it.isNull("barangId")) null else it.getLong("barangId"),
+                it.optDouble("hasil", 0.0), it.optString("catatan"), draft = it.optBoolean("draft", false),
+                hasilBahanId = if (it.isNull("hasilBahanId")) null else it.getLong("hasilBahanId"),
             )
         }
         val biaya = arr("produksiBiaya").map {
@@ -162,6 +165,7 @@ class Cadangan(context: Context, private val pengaturan: Pengaturan) {
                 id = it.getLong("id"), nama = it.getString("nama"), satuan = it.optString("satuan", "pcs"),
                 hargaTerakhir = it.optLong("hargaTerakhir"), stokAwal = it.optDouble("stokAwal", 0.0),
                 dibuatPada = it.optLong("dibuatPada", System.currentTimeMillis()),
+                isiGram = it.optDouble("isiGram", 0.0), setengahJadi = it.optBoolean("setengahJadi", false),
             )
         }
         val produksiBahan = arr("produksiBahan").map {
@@ -220,6 +224,6 @@ class Cadangan(context: Context, private val pengaturan: Pengaturan) {
     }
 
     companion object {
-        const val FORMAT_VERSI = 7
+        const val FORMAT_VERSI = 8
     }
 }

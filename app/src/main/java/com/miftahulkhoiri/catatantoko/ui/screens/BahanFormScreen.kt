@@ -25,6 +25,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.miftahulkhoiri.catatantoko.ui.BahanFormViewModel
 import com.miftahulkhoiri.catatantoko.ui.PabrikVM
 import com.miftahulkhoiri.catatantoko.ui.formatJumlah
+import com.miftahulkhoiri.catatantoko.ui.perluIsiGram
 
 @Composable
 fun BahanFormScreen(onSelesai: () -> Unit, vm: BahanFormViewModel = viewModel(factory = PabrikVM.semua)) {
@@ -53,10 +54,16 @@ fun BahanFormScreen(onSelesai: () -> Unit, vm: BahanFormViewModel = viewModel(fa
             }
             KolomTeks("Nama bahan", vm.nama, { vm.nama = it }, keterangan = "Contoh: Tepung tapioka, Daging ayam, Telur")
             KolomSatuan(vm.satuan, { vm.satuan = it })
+            if (perluIsiGram(vm.satuan)) {
+                KolomTeks(
+                    "Isi 1 ${vm.satuan.ifBlank { "satuan" }} dalam gram (opsional)", vm.isiGram, { vm.isiGram = it }, desimal = true,
+                    keterangan = "Contoh: 250. Isi supaya bahan ini bisa ditakar per gram di Produksi.",
+                )
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 KolomTeks(
                     "Harga per ${vm.satuan.ifBlank { "satuan" }}", vm.harga, { vm.harga = it }, Modifier.weight(1.3f), angka = true, awalan = "Rp ",
-                    keterangan = "Ikut belanja terbaru",
+                    keterangan = if (vm.info?.bahan?.setengahJadi == true) "Ikut produksi terbaru" else "Ikut belanja terbaru",
                 )
             }
             KolomTeks(
@@ -68,7 +75,7 @@ fun BahanFormScreen(onSelesai: () -> Unit, vm: BahanFormViewModel = viewModel(fa
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("Sisa stok: ${formatJumlah(d.stok)} ${d.bahan.satuan}", fontWeight = FontWeight.Bold)
                         Text(
-                            "Sisa lama ${formatJumlah(d.bahan.stokAwal)} + dibeli ${formatJumlah(d.dibeli)} − dipakai produksi ${formatJumlah(d.dipakai)}",
+                            "Sisa lama ${formatJumlah(d.bahan.stokAwal)} + dibeli ${formatJumlah(d.dibeli)} + dibuat ${formatJumlah(d.dibuat)} − dipakai ${formatJumlah(d.dipakai)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

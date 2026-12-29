@@ -53,6 +53,8 @@ import com.miftahulkhoiri.catatantoko.ui.gantiJam
 import com.miftahulkhoiri.catatantoko.ui.jamMenit
 import com.miftahulkhoiri.catatantoko.ui.gantiTanggal
 import com.miftahulkhoiri.catatantoko.ui.keUtcTengahMalam
+import com.miftahulkhoiri.catatantoko.ui.parseJumlah
+import com.miftahulkhoiri.catatantoko.ui.pilihanKonversi
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Switch
 import androidx.compose.foundation.layout.Row
@@ -268,6 +270,7 @@ fun DialogPilihBahan(
     onBaru: ((String) -> Unit)? = null,
     pesanKosong: String = "Belum ada bahan.",
     judul: String = "Pilih bahan",
+    keteranganBaru: String = "Bahan baru, disimpan ke daftar",
 ) {
     var cari by remember { mutableStateOf("") }
     val q = cari.trim()
@@ -289,7 +292,7 @@ fun DialogPilihBahan(
                 if (onBaru != null && q.isNotEmpty() && !samaPersis) {
                     ListItem(
                         headlineContent = { Text("+ Tambah \"$q\"") },
-                        supportingContent = { Text("Bahan baru, disimpan ke daftar") },
+                        supportingContent = { Text(keteranganBaru) },
                         modifier = Modifier.clickable { onBaru(q) },
                     )
                 }
@@ -354,16 +357,63 @@ fun BarisSakelar(judul: String, keterangan: String, nilai: Boolean, onUbah: (Boo
 val SATUAN_UMUM = listOf("kg", "gram", "ons", "liter", "ml", "biji", "butir", "bungkus", "ikat", "karung", "botol", "porsi", "pcs")
 
 /**
- * Satuan lain yang bisa dipakai untuk mengisi jumlah, beserta pengalinya ke [satuan] asli.
- * Contoh: bahan dalam kg bisa diisi gram (× 0,001).
+ * Pilihan takaran (kg / gram / ons / ...) untuk mengisi jumlah bahan.
+ * Untuk bahan per bungkus/karung/biji, pilihan gram menanyakan dulu berat 1 satuannya.
  */
-fun pilihanKonversi(satuan: String): List<Pair<String, Double>> = when (satuan.trim().lowercase()) {
-    "kg", "kilo", "kilogram" -> listOf(satuan to 1.0, "gram" to 0.001, "ons" to 0.1)
-    "gram", "gr", "g" -> listOf(satuan to 1.0, "kg" to 1000.0, "ons" to 100.0)
-    "ons" -> listOf(satuan to 1.0, "gram" to 0.01, "kg" to 10.0)
-    "liter", "l", "ltr" -> listOf(satuan to 1.0, "ml" to 0.001)
-    "ml" -> listOf(satuan to 1.0, "liter" to 1000.0)
-    else -> listOf(satuan to 1.0)
+@Composable
+fun PilihTakaran(
+    satuan: String,
+    isiGram: Double,
+    terpilih: String?,
+    onPilih: (nama: String, faktor: Double) -> Unit,
+    onIsiGram: (Double) -> Unit,
+) {
+    var tanya by remember { mutableStateOf(false) }
+    val pilihan = pilihanKonversi(satuan, isiGram)
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Takaran:", style = MaterialTheme.typography.bodyMedium)
+        pilihan.forEach { (nama, f) ->
+            FilterChip(
+                selected = (terpilih ?: satuan) == nama,
+                onClick = { onPilih(nama, f) },
+                label = { Text(nama) },
+            )
+        }
+        if (pilihan.size == 1) {
+            FilterChip(selected = false, onClick = { tanya = true }, label = { Text("gram") })
+        }
+    }
+    if (tanya) {
+        var isi by remember { mutableStateOf("") }
+        val g = parseJumlah(isi)
+        AlertDialog(
+            onDismissRequest = { tanya = false },
+            title = { Text("Berapa gram isi 1 $satuan?") },
+            text = {
+                KolomTeks(
+                    "Isi 1 $satuan (gram)", isi, { isi = it }, desimal = true,
+                    keterangan = "Contoh: 250. Untuk 1 kg isi 1000. Cukup diisi sekali.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = g != null && g > 0,
+                    onClick = {
+                        if (g != null && g > 0) {
+                            onIsiGram(g)
+                            onPilih("gram", 1 / g)
+                        }
+                        tanya = false
+                    },
+                ) { Text("Simpan") }
+            },
+            dismissButton = { TextButton(onClick = { tanya = false }) { Text("Batal") } },
+        )
+    }
 }
 
 /** Kolom satuan: ketuk pilihan cepat, atau ketik sendiri. */

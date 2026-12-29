@@ -53,19 +53,45 @@ class TokoRepository(private val db: AppDatabase) {
         return if (b.id == 0L) bahanDao.tambah(b) else { bahanDao.ubah(b); b.id }
     }
 
-    /** Bahan dihapus dari daftar; catatan belanja & produksi lama tetap ada. */
-    suspend fun hapusBahan(id: Long) {
+    /** Berat 1 satuan bahan dalam gram, mis. 1 bungkus = 250. */
+    suspend fun aturIsiGram(id: Long, gram: Double) = bahanDao.ubahIsiGram(id, gram)
+
+    /**
+     * Bahan dihapus dari daftar; catatan belanja & produksi lama tetap ada.
+     * false jika bahan ini hasil Produksi (setengah jadi): hapus catatan produksinya dulu.
+     */
+    suspend fun hapusBahan(id: Long): Boolean {
+        if (bahanDao.jumlahDibuat(id) > 0) return false
         db.withTransaction {
             bahanDao.lepasDariBelanja(id)
             bahanDao.lepasDariProduksi(id)
             bahanDao.lepasDariPemakaian(id)
             bahanDao.cari(id)?.let { bahanDao.hapus(it) }
         }
+        return true
     }
 
+    /** Harga bahan = yang terbaru antara belanja dan produksi setengah jadi. */
     private suspend fun perbaruiHargaBahan(id: Long?) {
         if (id == null) return
-        bahanDao.hargaBelanjaTerbaru(id)?.let { bahanDao.ubahHarga(id, it) }
+        val beli = bahanDao.hargaBelanjaTerbaru(id)
+        val buat = produksiDao.terakhirUntukBahan(id)
+        val modal = buat?.let { modalPerSatuan(it) }
+        val pakaiModal = buat != null && modal != null && (beli == null || buat.tanggal >= beli.tanggal)
+        val harga = if (pakaiModal) modal else beli?.harga
+        if (harga != null) bahanDao.ubahHarga(id, harga)
+    }
+
+    /** (bahan + biaya lain) / hasil. */
+    private suspend fun modalPerSatuan(p: ProduksiEntity): Long? {
+        if (p.hasil <= 0) return null
+        val total = produksiDao.biaya(p.id).sumOf { it.biaya } + produksiDao.bahan(p.id).sumOf { it.biaya }
+        return Math.round(total / p.hasil)
+    }
+
+    private suspend fun perbaruiModalBarang(id: Long?) {
+        if (id == null) return
+        produksiDao.terakhirUntuk(id)?.let { modalPerSatuan(it) }?.let { barangDao.ubahModal(id, it) }
     }
 
     // ---- Produksi ----
@@ -75,24 +101,36 @@ class TokoRepository(private val db: AppDatabase) {
     suspend fun bahanProduksi(id: Long) = produksiDao.bahan(id)
     suspend fun produksiTerakhir(barangId: Long) = produksiDao.terakhirUntuk(barangId)
 
+    suspend fun produksiTerakhirBahan(bahanId: Long) = produksiDao.terakhirUntukBahan(bahanId)
+    fun bahanDibuatProduksi() = produksiDao.bahanDibuat()
+
+    /**
+     * [setengahJadi] (nama, satuan) diisi jika hasilnya bahan setengah jadi. Nama dicari di daftar bahan,
+     * kalau belum ada otomatis ditambahkan.
+     */
     suspend fun simpanProduksi(
         p: ProduksiEntity,
         bahan: List<ProduksiBahanEntity>,
         biaya: List<Pair<String, Long>>,
+        setengahJadi: Pair<String, String>? = null,
     ) {
         db.withTransaction {
-            val id = if (p.id == 0L) produksiDao.tambah(p) else { produksiDao.ubah(p); p.id }
+            val lama = if (p.id != 0L) produksiDao.cari(p.id) else null
+            val data = if (setengahJadi == null) p.copy(hasilBahanId = null) else {
+                val (nama, satuan) = setengahJadi
+                val bahanId = p.hasilBahanId ?: bahanDao.cariNama(nama)?.id
+                    ?: bahanDao.tambah(BahanEntity(nama = nama.trim(), satuan = satuan.ifBlank { "kg" }))
+                bahanDao.tandaiSetengahJadi(bahanId)
+                p.copy(barangId = null, hasilBahanId = bahanId)
+            }
+            val id = if (data.id == 0L) produksiDao.tambah(data) else { produksiDao.ubah(data); data.id }
             produksiDao.hapusBahan(id)
             produksiDao.tambahBahan(bahan.map { it.copy(id = 0, produksiId = id) })
             produksiDao.hapusBiaya(id)
             produksiDao.tambahBiaya(biaya.map { ProduksiBiayaEntity(produksiId = id, nama = it.first, biaya = it.second) })
-            // Modal per satuan barang = (bahan + biaya lain) produksi terakhir / hasil.
-            val terakhir = produksiDao.terakhirUntuk(p.barangId)
-            if (terakhir != null && terakhir.hasil > 0) {
-                val total = produksiDao.biaya(terakhir.id).sumOf { it.biaya } +
-                    produksiDao.bahan(terakhir.id).sumOf { it.biaya }
-                barangDao.ubahModal(p.barangId, Math.round(total / terakhir.hasil))
-            }
+            // Modal per satuan hasil ikut produksi terakhir.
+            setOf(data.barangId, lama?.barangId).forEach { perbaruiModalBarang(it) }
+            setOf(data.hasilBahanId, lama?.hasilBahanId).forEach { perbaruiHargaBahan(it) }
         }
     }
 
@@ -100,7 +138,7 @@ class TokoRepository(private val db: AppDatabase) {
         db.withTransaction {
             produksiDao.hapusBahan(id)
             produksiDao.hapusBiaya(id)
-            produksiDao.cari(id)?.let { produksiDao.hapus(it) }
+            produksiDao.cari(id)?.let { produksiDao.hapus(it); perbaruiHargaBahan(it.hasilBahanId) }
         }
     }
 

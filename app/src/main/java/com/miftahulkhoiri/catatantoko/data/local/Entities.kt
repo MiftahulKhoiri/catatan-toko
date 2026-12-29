@@ -1,5 +1,6 @@
 package com.miftahulkhoiri.catatantoko.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.ForeignKey
@@ -39,23 +40,33 @@ data class BarangDenganStok(
     val menipis: Boolean get() = barang.lacakStok && stok <= barang.stokMinimum
 }
 
-/** Satu kali produksi (batch), mis. bikin 300 pentol biasa. */
+/**
+ * Satu kali produksi (batch), mis. bikin 300 pentol biasa.
+ * Hasilnya salah satu dari:
+ * - barang siap jual ([barangId] terisi), atau
+ * - bahan setengah jadi ([hasilBahanId] terisi), mis. adonan; masuk ke stok bahan
+ *   dan bisa dipakai lagi di produksi lain.
+ */
 @Entity(
     tableName = "produksi",
     foreignKeys = [
         ForeignKey(BarangEntity::class, ["id"], ["barangId"], onDelete = ForeignKey.RESTRICT),
+        ForeignKey(BahanEntity::class, ["id"], ["hasilBahanId"], onDelete = ForeignKey.RESTRICT),
     ],
-    indices = [Index("barangId"), Index("tanggal")],
+    indices = [Index("barangId"), Index("tanggal"), Index("hasilBahanId")],
 )
 data class ProduksiEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val tanggal: Long,
-    val barangId: Long,
-    /** Jumlah hasil (dalam satuan barang). */
+    /** Barang siap jual yang dibuat; null jika hasilnya bahan setengah jadi. */
+    val barangId: Long?,
+    /** Jumlah hasil (dalam satuan barang/bahan yang dibuat). */
     val hasil: Double,
     val catatan: String = "",
     /** true = belum selesai dicatat; tidak dihitung ke stok, pemakaian bahan, maupun modal. */
     val draft: Boolean = false,
+    /** Bahan setengah jadi yang dibuat; null jika hasilnya barang siap jual. */
+    val hasilBahanId: Long? = null,
 )
 
 /** Rincian biaya satu produksi: bahan, gas, dll. */
@@ -76,7 +87,8 @@ data class ProduksiBiayaEntity(
 data class ProduksiRingkas(
     val id: Long,
     val tanggal: Long,
-    val barangId: Long,
+    /** true = hasilnya bahan setengah jadi (masuk ke stok bahan). */
+    val setengahJadi: Boolean,
     val namaBarang: String,
     val satuan: String,
     val hasil: Double,
@@ -109,25 +121,38 @@ object Kategori {
  * Nama disimpan permanen supaya tinggal dipilih saat belanja dan produksi.
  *
  * Stok TIDAK disimpan, tetapi dihitung:
- * stok = stokAwal + total dibeli (Belanja) - total dipakai (Produksi + Pakai).
+ * stok = stokAwal + total dibeli (Belanja) + total dibuat (Produksi setengah jadi)
+ *        - total dipakai (Produksi + Pakai).
  */
 @Entity(tableName = "bahan")
 data class BahanEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val nama: String,
     val satuan: String = "pcs",
-    /** Harga per satuan dari belanja terbaru. */
+    /** Harga per satuan dari belanja terbaru, atau modal per satuan dari produksi setengah jadi terbaru. */
     val hargaTerakhir: Long = 0,
     val stokAwal: Double = 0.0,
     val dibuatPada: Long = System.currentTimeMillis(),
+    /** Berat 1 satuan dalam gram (mis. 1 bungkus = 250), supaya bisa ditakar per gram. 0 = belum diisi. */
+    @ColumnInfo(defaultValue = "0") val isiGram: Double = 0.0,
+    /** true = dibuat sendiri lewat Produksi (adonan, bumbu, dll.). */
+    @ColumnInfo(defaultValue = "0") val setengahJadi: Boolean = false,
 )
 
 data class BahanDenganStok(
     @Embedded val bahan: BahanEntity,
     val stok: Double,
     val dibeli: Double,
+    /** Hasil produksi setengah jadi. */
+    val dibuat: Double,
     val dipakai: Double,
 )
+
+/** Harga per satuan pada suatu tanggal. */
+data class HargaBertanggal(val tanggal: Long, val harga: Long)
+
+/** Hasil produksi bahan setengah jadi, beserta tanggalnya. */
+data class BahanDibuat(val bahanId: Long, val jumlah: Double, val tanggal: Long)
 
 /** Bahan yang dipakai dalam satu produksi. */
 @Entity(
@@ -176,12 +201,14 @@ data class BahanTerpakai(
     val jumlah: Double,
     val hargaSatuan: Long,
     val tanggal: Long,
+    /** true = dipakai membuat bahan setengah jadi; nilainya baru dihitung terpakai saat hasilnya dipakai. */
+    val untukSetengahJadi: Boolean,
 ) {
     val nilai: Long get() = Math.round(jumlah * hargaSatuan)
 }
 
 /** Biaya lain produksi (gas, dll.) beserta tanggal produksinya. */
-data class BiayaBertanggal(val tanggal: Long, val biaya: Long)
+data class BiayaBertanggal(val tanggal: Long, val biaya: Long, val untukSetengahJadi: Boolean)
 
 /**
  * Belanja & biaya di luar produksi: bahan (es teh, saos, kecap), operasional

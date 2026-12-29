@@ -40,6 +40,7 @@ class EksporExcel(context: Context) {
         val biaya = db.produksiDao().semuaBiayaList().groupBy { it.produksiId }
         val pakaiBahan = db.produksiDao().semuaBahanList().groupBy { it.produksiId }
         val bahan = db.bahanDao().semuaDenganStok().first()
+        val namaBahan = bahan.associate { it.bahan.id to it.bahan }
         val rombong = db.rombongDao().semuaList().sortedBy { it.tanggal }
         val rombongItem = db.rombongDao().semuaItemList().groupBy { it.jualanId }
         val pengeluaran = db.pengeluaranDao().semuaList().sortedBy { it.tanggal }
@@ -64,7 +65,7 @@ class EksporExcel(context: Context) {
         val lembarProduksi = Lembar(
             "Produksi",
             listOf(
-                "Tanggal", "Jam", "Produk", "Hasil", "Satuan", "Biaya bahan", "Biaya lain", "Total modal",
+                "Tanggal", "Jam", "Jenis hasil", "Produk", "Hasil", "Satuan", "Biaya bahan", "Biaya lain", "Total modal",
                 "Modal per satuan", "Bahan dipakai", "Rincian biaya lain", "Catatan",
             ),
             produksi.map { p ->
@@ -73,9 +74,11 @@ class EksporExcel(context: Context) {
                 val lain = rinci.sumOf { it.biaya }
                 val biayaBahan = bhn.sumOf { it.biaya }
                 val total = lain + biayaBahan
-                val b = namaBarang[p.barangId]
+                val b = p.barangId?.let { namaBarang[it] }
+                val h = p.hasilBahanId?.let { namaBahan[it] }
                 listOf(
-                    tgl(p.tanggal), jam(p.tanggal), b?.nama, p.hasil, b?.satuan, biayaBahan, lain, total,
+                    tgl(p.tanggal), jam(p.tanggal), if (p.hasilBahanId != null) "Setengah jadi" else "Siap jual",
+                    b?.nama ?: h?.nama, p.hasil, b?.satuan ?: h?.satuan, biayaBahan, lain, total,
                     if (p.hasil > 0) Math.round(total / p.hasil) else 0,
                     bhn.joinToString(", ") { "${it.nama} ${it.jumlah}" },
                     rinci.joinToString(", ") { "${it.nama} ${it.biaya}" }, p.catatan,
@@ -128,9 +131,9 @@ class EksporExcel(context: Context) {
         )
         val lembarBahan = Lembar(
             "Stok Bahan",
-            listOf("Nama", "Satuan", "Harga terbaru", "Stok awal", "Dibeli", "Dipakai", "Sisa"),
+            listOf("Nama", "Satuan", "Harga terbaru", "Stok awal", "Dibeli", "Dibuat", "Dipakai", "Sisa"),
             bahan.map {
-                listOf(it.bahan.nama, it.bahan.satuan, it.bahan.hargaTerakhir, it.bahan.stokAwal, it.dibeli, it.dipakai, it.stok)
+                listOf(it.bahan.nama, it.bahan.satuan, it.bahan.hargaTerakhir, it.bahan.stokAwal, it.dibeli, it.dibuat, it.dipakai, it.stok)
             },
         )
 

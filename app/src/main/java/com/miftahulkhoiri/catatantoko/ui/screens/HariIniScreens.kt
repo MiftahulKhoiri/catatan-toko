@@ -206,10 +206,11 @@ fun HariIniScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        if (s.bahan.isNotEmpty()) {
-                            Text("Bahan", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 4.dp))
-                            s.bahan.forEach { b ->
-                                BarisStok(b.bahan.nama, b.stok, b.bahan.satuan)
+                        val (setengahJadi, bahanBaku) = s.bahan.partition { it.bahan.setengahJadi }
+                        listOf("Bahan" to bahanBaku, "Bahan setengah jadi" to setengahJadi).forEach { (judul, isi) ->
+                            if (isi.isNotEmpty()) {
+                                Text(judul, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 4.dp))
+                                isi.forEach { b -> BarisStok(b.bahan.nama, b.stok, b.bahan.satuan) }
                             }
                         }
                         if (s.barang.isNotEmpty()) {
@@ -375,7 +376,7 @@ private fun TabelStok(
                 Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(horizontal = 12.dp)) {
                         Text("Bahan", Modifier.weight(1.4f).padding(vertical = 8.dp), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
-                        Text("Beli", Modifier.weight(1f).padding(vertical = 8.dp), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.End)
+                        Text("Masuk", Modifier.weight(1f).padding(vertical = 8.dp), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.End)
                         Text("Pakai", Modifier.weight(1f).padding(vertical = 8.dp), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.End)
                         Text("Sisa", Modifier.weight(1.2f).padding(vertical = 8.dp), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.End)
                     }
@@ -385,7 +386,7 @@ private fun TabelStok(
                 Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                     Text(b.bahan.nama, Modifier.weight(1.4f), style = MaterialTheme.typography.bodyMedium)
                     Text(
-                        if (b.dibeli > 0) "+${formatJumlah(b.dibeli)}" else "-",
+                        if (b.masuk > 0) "+${formatJumlah(b.masuk)}" else "-",
                         Modifier.weight(1f), textAlign = TextAlign.End, color = hijau, style = MaterialTheme.typography.bodyMedium,
                     )
                     Text(
@@ -401,7 +402,7 @@ private fun TabelStok(
             }
             item {
                 Text(
-                    "Sisa = stok di akhir hari itu. Beli dan Pakai = yang dicatat pada hari itu.",
+                    "Sisa = stok di akhir hari itu. Masuk = dibeli atau dibuat sendiri hari itu.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(16.dp),
@@ -440,23 +441,17 @@ fun FormPemakaianScreen(onSelesai: () -> Unit, vm: PemakaianFormViewModel = view
             if (vm.nama.isNotBlank()) {
                 val satuan = vm.satuan.ifBlank { "satuan" }
                 val sisa = vm.sisaSebelum(semuaBahan)
+                PilihTakaran(
+                    satuan = satuan,
+                    isiGram = semuaBahan.firstOrNull { it.bahan.id == vm.bahanId }?.bahan?.isiGram ?: 0.0,
+                    terpilih = vm.satuanIsi,
+                    onPilih = { nama, f -> vm.satuanIsi = nama; vm.faktor = f },
+                    onIsiGram = vm::aturIsiGram,
+                )
                 KolomTeks(
                     "Jumlah dipakai (${vm.satuanIsi ?: satuan})", vm.jumlah, { vm.jumlah = it }, desimal = true,
                     keterangan = sisa?.let { "Sisa stok sekarang ${formatJumlah(it)} $satuan" },
                 )
-                val konversi = pilihanKonversi(satuan)
-                if (konversi.size > 1) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Isi dalam:", style = MaterialTheme.typography.bodySmall)
-                        konversi.forEach { (nama, f) ->
-                            FilterChip(
-                                selected = (vm.satuanIsi ?: satuan) == nama,
-                                onClick = { vm.satuanIsi = nama; vm.faktor = f },
-                                label = { Text(nama) },
-                            )
-                        }
-                    }
-                }
                 val j = vm.jumlahBahan()
                 if (j != null && j > 0) {
                     Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
