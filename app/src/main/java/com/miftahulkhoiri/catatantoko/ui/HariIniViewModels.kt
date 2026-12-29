@@ -7,6 +7,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.miftahulkhoiri.catatantoko.data.local.BahanDenganStok
+import com.miftahulkhoiri.catatantoko.data.local.BahanDibuat
 import com.miftahulkhoiri.catatantoko.data.local.BahanEntity
 import com.miftahulkhoiri.catatantoko.data.local.BahanTerpakai
 import com.miftahulkhoiri.catatantoko.data.local.BarangDenganStok
@@ -60,9 +61,12 @@ class PemakaianFormViewModel(savedState: SavedStateHandle, private val toko: Tok
         if (!baru) viewModelScope.launch {
             toko.cariPemakaian(id)?.let { p ->
                 tanggal = p.tanggal; bahanId = p.bahanId; nama = p.nama
-                hargaSatuan = p.hargaSatuan; jumlah = teksJumlah(p.jumlah); catatan = p.catatan
+                hargaSatuan = p.hargaSatuan; catatan = p.catatan
                 jumlahLama = p.jumlah
-                p.bahanId?.let { b -> toko.cariBahan(b)?.let { d -> satuan = d.bahan.satuan } }
+                val b = p.bahanId?.let { toko.cariBahan(it) }?.bahan
+                satuan = b?.satuan ?: ""
+                val isian = isianDari(p.jumlah, satuan, b?.isiGram ?: 0.0)
+                jumlah = isian.teks; satuanIsi = isian.satuan; faktor = isian.faktor
             }
         }
     }
@@ -72,6 +76,12 @@ class PemakaianFormViewModel(savedState: SavedStateHandle, private val toko: Tok
         bahanId = b.bahan.id; nama = b.bahan.nama; satuan = b.bahan.satuan
         hargaSatuan = b.bahan.hargaTerakhir
         satuanIsi = null; faktor = 1.0
+    }
+
+    /** Simpan berat 1 satuan bahan (gram), supaya bahan per bungkus bisa ditakar gram. */
+    fun aturIsiGram(gram: Double) {
+        val b = bahanId ?: return
+        viewModelScope.launch { toko.aturIsiGram(b, gram) }
     }
 
     /** Jumlah dalam satuan bahan. */
@@ -143,7 +153,8 @@ data class CatatanHari(
 data class StokBahanHari(
     val bahan: BahanEntity,
     val sisa: Double,
-    val dibeli: Double,
+    /** Masuk stok hari itu: dibeli + dibuat sendiri (setengah jadi). */
+    val masuk: Double,
     val dipakai: Double,
 )
 
@@ -168,6 +179,7 @@ private data class DataMentah(
     val produksiBiaya: List<BiayaBertanggal>,
     val bahan: List<BahanDenganStok>,
     val barang: List<BarangDenganStok>,
+    val bahanDibuat: List<BahanDibuat>,
 )
 
 class HariIniViewModel(toko: TokoRepository, pengaturan: Pengaturan) : ViewModel() {
@@ -177,17 +189,19 @@ class HariIniViewModel(toko: TokoRepository, pengaturan: Pengaturan) : ViewModel
     private fun akhirHari(d: LocalDate): Long = d.plusDays(1).atStartOfDay(zona).toInstant().toEpochMilli()
 
     private val mentah = combine(
+        toko.bahanDibuatProduksi(),
         combine(toko.semuaNota(), toko.semuaRombong(), toko.semuaPengeluaran(), toko.semuaPemakaian()) { n, r, b, p ->
             listOf(n, r, b, p)
         },
         combine(toko.bahanTerpakaiProduksi(), toko.biayaProduksiBertanggal(), toko.semuaBahan(), toko.semuaBarang()) { pb, bi, bh, br ->
             listOf(pb, bi, bh, br)
         },
-    ) { a, b ->
+    ) { dibuat, a, b ->
         @Suppress("UNCHECKED_CAST")
         DataMentah(
             a[0] as List<NotaRingkas>, a[1] as List<RombongRingkas>, a[2] as List<PengeluaranEntity>, a[3] as List<PemakaianEntity>,
             b[0] as List<BahanTerpakai>, b[1] as List<BiayaBertanggal>, b[2] as List<BahanDenganStok>, b[3] as List<BarangDenganStok>,
+            dibuat,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
@@ -217,9 +231,15 @@ class HariIniViewModel(toko: TokoRepository, pengaturan: Pengaturan) : ViewModel
                 )
             }
         }
-        d.produksiBiaya.forEach { b -> ubah(b.tanggal) { it.copy(belanja = it.belanja + b.biaya, biayaLain = it.biayaLain + b.biaya) } }
+        // Produksi bahan setengah jadi belum dihitung terpakai: modalnya (bahan + biaya lain) terbawa di harga
+        // bahan setengah jadi itu, lalu dihitung saat bahan tersebut dipakai. Uang keluarnya tetap dicatat.
+        d.produksiBiaya.forEach { b ->
+            ubah(b.tanggal) {
+                it.copy(belanja = it.belanja + b.biaya, biayaLain = it.biayaLain + if (b.untukSetengahJadi) 0 else b.biaya)
+            }
+        }
         d.pakai.forEach { p -> ubah(p.tanggal) { it.copy(terpakai = it.terpakai + p.nilai) } }
-        d.produksiBahan.forEach { p -> ubah(p.tanggal) { it.copy(terpakai = it.terpakai + p.nilai) } }
+        d.produksiBahan.filter { !it.untukSetengahJadi }.forEach { p -> ubah(p.tanggal) { it.copy(terpakai = it.terpakai + p.nilai) } }
 
         val perHari = ringkas.values.filter { !it.kosong }.sortedByDescending { it.tanggal }
         val hariIni = LocalDate.now(zona)
@@ -277,13 +297,14 @@ class HariIniViewModel(toko: TokoRepository, pengaturan: Pengaturan) : ViewModel
         val awal = tgl.atStartOfDay(zona).toInstant().toEpochMilli()
         return d.bahan.map { b ->
             val id = b.bahan.id
-            val beli = d.belanja.filter { it.bahanId == id && it.tanggal < batas }
+            val masuk = d.belanja.filter { it.bahanId == id && it.tanggal < batas }.map { it.tanggal to it.jumlah } +
+                d.bahanDibuat.filter { it.bahanId == id && it.tanggal < batas }.map { it.tanggal to it.jumlah }
             val pakai = d.pakai.filter { it.bahanId == id && it.tanggal < batas }.map { it.tanggal to it.jumlah } +
                 d.produksiBahan.filter { it.bahanId == id && it.tanggal < batas }.map { it.tanggal to it.jumlah }
             StokBahanHari(
                 bahan = b.bahan,
-                sisa = b.bahan.stokAwal + beli.sumOf { it.jumlah } - pakai.sumOf { it.second },
-                dibeli = beli.filter { it.tanggal >= awal }.sumOf { it.jumlah },
+                sisa = b.bahan.stokAwal + masuk.sumOf { it.second } - pakai.sumOf { it.second },
+                masuk = masuk.filter { it.first >= awal }.sumOf { it.second },
                 dipakai = pakai.filter { it.first >= awal }.sumOf { it.second },
             )
         }

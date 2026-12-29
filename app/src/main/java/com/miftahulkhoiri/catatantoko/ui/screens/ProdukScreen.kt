@@ -52,7 +52,7 @@ fun ProdukScreen(
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = lihatBahan, onClick = { vm.lihatBahan = true }, label = { Text("Bahan (sisa belanja)") })
+                FilterChip(selected = lihatBahan, onClick = { vm.lihatBahan = true }, label = { Text("Bahan") })
                 FilterChip(selected = !lihatBahan, onClick = { vm.lihatBahan = false }, label = { Text("Barang siap jual") })
             }
             OutlinedTextField(
@@ -88,9 +88,15 @@ private fun DaftarBahan(vm: ProdukViewModel, cari: String, onBuka: (Long) -> Uni
                 supportingContent = {
                     Text(
                         buildString {
-                            if (b.bahan.hargaTerakhir > 0) append("Harga terbaru ${formatRupiah(b.bahan.hargaTerakhir)}/${b.bahan.satuan}")
-                            else append("Belum ada harga")
-                            append("\nDibeli ${formatJumlah(b.dibeli)} · dipakai ${formatJumlah(b.dipakai)}")
+                            if (b.bahan.setengahJadi) append("Setengah jadi · ")
+                            if (b.bahan.hargaTerakhir > 0) {
+                                append(if (b.bahan.setengahJadi) "modal " else "Harga terbaru ")
+                                append("${formatRupiah(b.bahan.hargaTerakhir)}/${b.bahan.satuan}")
+                            } else append("Belum ada harga")
+                            append("\n")
+                            if (b.dibeli > 0 || b.dibuat <= 0) append("Dibeli ${formatJumlah(b.dibeli)} · ")
+                            if (b.dibuat > 0) append("dibuat ${formatJumlah(b.dibuat)} · ")
+                            append("dipakai ${formatJumlah(b.dipakai)}")
                         },
                     )
                 },

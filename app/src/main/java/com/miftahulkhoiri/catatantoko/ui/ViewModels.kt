@@ -106,6 +106,8 @@ class BahanFormViewModel(savedState: SavedStateHandle, private val toko: TokoRep
     var satuan by mutableStateOf("kg")
     var harga by mutableStateOf("")
     var stokAwal by mutableStateOf("")
+    /** Berat 1 satuan dalam gram, untuk bahan per bungkus/karung/biji. */
+    var isiGram by mutableStateOf("")
     var info by mutableStateOf<BahanDenganStok?>(null)
         private set
     var galat by mutableStateOf<String?>(null)
@@ -118,6 +120,7 @@ class BahanFormViewModel(savedState: SavedStateHandle, private val toko: TokoRep
                 asli = d.bahan; info = d
                 nama = d.bahan.nama; satuan = d.bahan.satuan
                 harga = d.bahan.hargaTerakhir.takeIf { it > 0 }?.toString() ?: ""
+                isiGram = d.bahan.isiGram.takeIf { it > 0 }?.let { teksJumlah(it) } ?: ""
                 stokAwal = d.bahan.stokAwal.takeIf { it != 0.0 }?.let { teksJumlah(it) } ?: ""
             }
         }
@@ -134,6 +137,7 @@ class BahanFormViewModel(savedState: SavedStateHandle, private val toko: TokoRep
             satuan = satuan.trim().ifEmpty { "pcs" },
             hargaTerakhir = parseHarga(harga) ?: 0,
             stokAwal = awal,
+            isiGram = if (perluIsiGram(satuan)) parseJumlah(isiGram) ?: 0.0 else 0.0,
         )
         viewModelScope.launch {
             if (toko.simpanBahan(b) == null) {
@@ -144,7 +148,10 @@ class BahanFormViewModel(savedState: SavedStateHandle, private val toko: TokoRep
     }
 
     fun hapus(selesai: () -> Unit) {
-        viewModelScope.launch { toko.hapusBahan(id); selesai() }
+        viewModelScope.launch {
+            if (toko.hapusBahan(id)) selesai()
+            else galat = "Bahan ini dibuat lewat Produksi, jadi tidak bisa dihapus. Hapus dulu catatan produksinya."
+        }
     }
 }
 
@@ -225,11 +232,13 @@ class BarisBahan(
     val satuan: String,
     val hargaSatuan: Long,
     jumlah: String = "",
+    satuanIsi: String? = null,
+    faktor: Double = 1.0,
 ) {
     var jumlah by mutableStateOf(jumlah)
     /** Satuan yang dipakai saat mengisi (mis. gram) dan pengalinya ke satuan bahan (mis. 0,001 untuk kg). */
-    var satuanIsi by mutableStateOf<String?>(null)
-    var faktor by mutableStateOf(1.0)
+    var satuanIsi by mutableStateOf(satuanIsi)
+    var faktor by mutableStateOf(faktor)
     /** Jumlah dipakai dalam satuan bahan. */
     fun jumlahBahan(): Double? = parseJumlah(jumlah)?.let { it * faktor }
     fun biaya(): Long = Math.round((jumlahBahan() ?: 0.0) * hargaSatuan)
@@ -251,6 +260,14 @@ class ProduksiFormViewModel(savedState: SavedStateHandle, private val toko: Toko
     var tanggal by mutableStateOf(System.currentTimeMillis())
     var barangId by mutableStateOf(0L)
         private set
+    /** true = yang dibuat bahan setengah jadi (adonan, bumbu, ...), hasilnya masuk ke stok bahan. */
+    var setengahJadi by mutableStateOf(false)
+    /** null jika belum dipilih atau namanya baru. */
+    var hasilBahanId by mutableStateOf<Long?>(null)
+        private set
+    var namaHasilBahan by mutableStateOf("")
+        private set
+    var satuanHasilBahan by mutableStateOf("kg")
     var hasil by mutableStateOf("")
     var catatan by mutableStateOf("")
     val biaya = mutableStateListOf(BarisBiaya())
@@ -260,8 +277,13 @@ class ProduksiFormViewModel(savedState: SavedStateHandle, private val toko: Toko
     init {
         if (!baru) viewModelScope.launch {
             toko.cariProduksi(id)?.let { p ->
-                tanggal = p.tanggal; barangId = p.barangId; catatan = p.catatan; draft = p.draft
+                tanggal = p.tanggal; barangId = p.barangId ?: 0L; catatan = p.catatan; draft = p.draft
                 hasil = if (p.draft && p.hasil == 0.0) "" else teksJumlah(p.hasil)
+                p.hasilBahanId?.let { b ->
+                    setengahJadi = true
+                    hasilBahanId = b
+                    toko.cariBahan(b)?.let { d -> namaHasilBahan = d.bahan.nama; satuanHasilBahan = d.bahan.satuan }
+                }
                 val dipakai = toko.bahanProduksi(p.id)
                 dipakai.forEach { b -> b.bahanId?.let { pakaiAsli[it] = (pakaiAsli[it] ?: 0.0) + b.jumlah } }
                 isiBahan(dipakai, pakaiHargaLama = true)
@@ -270,21 +292,28 @@ class ProduksiFormViewModel(savedState: SavedStateHandle, private val toko: Toko
         }
     }
 
-    private fun isiBahan(list: List<ProduksiBahanEntity>, pakaiHargaLama: Boolean) {
-        bahan.clear()
-        val daftar = semuaBahan.value.associateBy { it.bahan.id }
-        list.forEach { b ->
-            val kini = b.bahanId?.let { daftar[it] }
-            bahan.add(
-                BarisBahan(
-                    bahanId = b.bahanId,
-                    nama = kini?.bahan?.nama ?: b.nama,
-                    satuan = kini?.bahan?.satuan ?: "",
-                    hargaSatuan = if (pakaiHargaLama || kini == null) b.hargaSatuan else kini.bahan.hargaTerakhir,
-                    jumlah = teksJumlah(b.jumlah),
-                ),
+    private suspend fun isiBahan(list: List<ProduksiBahanEntity>, pakaiHargaLama: Boolean) {
+        val baris = list.map { b ->
+            val kini = b.bahanId?.let { toko.cariBahan(it) }
+            val isian = isianDari(b.jumlah, kini?.bahan?.satuan ?: "", kini?.bahan?.isiGram ?: 0.0)
+            BarisBahan(
+                bahanId = b.bahanId,
+                nama = kini?.bahan?.nama ?: b.nama,
+                satuan = kini?.bahan?.satuan ?: "",
+                hargaSatuan = if (pakaiHargaLama || kini == null) b.hargaSatuan else kini.bahan.hargaTerakhir,
+                jumlah = if (b.jumlah == 0.0) "" else isian.teks,
+                satuanIsi = isian.satuan,
+                faktor = isian.faktor,
             )
         }
+        bahan.clear()
+        bahan.addAll(baris)
+    }
+
+    /** Simpan berat 1 satuan bahan (gram), supaya bahan per bungkus bisa ditakar gram. */
+    fun aturIsiGram(baris: BarisBahan, gram: Double) {
+        val id = baris.bahanId ?: return
+        viewModelScope.launch { toko.aturIsiGram(id, gram) }
     }
 
     /** Sisa stok bahan yang bisa dipakai untuk produksi ini. */
@@ -324,6 +353,30 @@ class ProduksiFormViewModel(savedState: SavedStateHandle, private val toko: Toko
         }
     }
 
+    /** Pilih bahan setengah jadi yang pernah dibuat; bahan & jumlahnya disalin dari pembuatan terakhir. */
+    fun pilihHasilBahan(b: BahanDenganStok) {
+        hasilBahanId = b.bahan.id
+        namaHasilBahan = b.bahan.nama
+        satuanHasilBahan = b.bahan.satuan
+        // Bahan tidak bisa dibuat dari dirinya sendiri.
+        bahan.removeAll { it.bahanId == b.bahan.id }
+        if (!baru) return
+        viewModelScope.launch {
+            val terakhir = toko.produksiTerakhirBahan(b.bahan.id) ?: return@launch
+            hasil = teksJumlah(terakhir.hasil)
+            isiBahan(toko.bahanProduksi(terakhir.id), pakaiHargaLama = false)
+            isiBiaya(toko.biayaProduksi(terakhir.id).map { it.nama to it.biaya }, kosongkan = true)
+        }
+    }
+
+    /** Nama bahan setengah jadi baru; disimpan ke daftar bahan saat produksi disimpan. */
+    fun hasilBahanBaru(nama: String) {
+        val ada = semuaBahan.value.firstOrNull { it.bahan.nama.trim().equals(nama.trim(), ignoreCase = true) }
+        if (ada != null) { pilihHasilBahan(ada); return }
+        hasilBahanId = null
+        namaHasilBahan = nama.trim()
+    }
+
     fun tambahBaris() { biaya.add(BarisBiaya()) }
     fun hapusBaris(baris: BarisBiaya) { biaya.remove(baris) }
 
@@ -347,7 +400,8 @@ class ProduksiFormViewModel(savedState: SavedStateHandle, private val toko: Toko
             .map { it.nama.trim().ifEmpty { "Biaya" } to (parseHarga(it.biaya) ?: 0L) }
         val bahanTidakValid = bahan.firstOrNull { (it.jumlahBahan() ?: 0.0) <= 0 }
         galat = when {
-            barangId == 0L -> "Pilih produk yang dibuat dulu"
+            setengahJadi && namaHasilBahan.isBlank() -> "Pilih atau tulis nama bahan setengah jadi dulu"
+            !setengahJadi && barangId == 0L -> "Pilih produk yang dibuat dulu"
             simpanDulu -> null
             bahanTidakValid != null -> "Isi jumlah ${bahanTidakValid.nama} yang dipakai, atau ketuk \"Simpan dulu\""
             h == null || h <= 0 -> "Isi jumlah hasil produksi, atau ketuk \"Simpan dulu\""
@@ -363,8 +417,12 @@ class ProduksiFormViewModel(savedState: SavedStateHandle, private val toko: Toko
         }
         viewModelScope.launch {
             toko.simpanProduksi(
-                ProduksiEntity(id, tanggal, barangId, h ?: 0.0, catatan.trim(), draft = simpanDulu),
+                ProduksiEntity(
+                    id, tanggal, barangId.takeIf { !setengahJadi }, h ?: 0.0, catatan.trim(),
+                    draft = simpanDulu, hasilBahanId = hasilBahanId.takeIf { setengahJadi },
+                ),
                 dipakai, rincian,
+                setengahJadi = if (setengahJadi) namaHasilBahan to satuanHasilBahan.trim() else null,
             )
             selesai()
         }

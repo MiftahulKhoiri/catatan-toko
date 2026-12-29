@@ -21,7 +21,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         JualanRombongItemEntity::class,
         PemakaianEntity::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -49,7 +49,7 @@ abstract class AppDatabase : RoomDatabase() {
                     // Versi 1-2 hanya APK uji coba awal, aman dibuat ulang.
                     // Mulai rilis v0.1 wajib memakai Migration.
                     .fallbackToDestructiveMigrationFrom(true, 1, 2)
-                    .addMigrations(MIGRASI_3_4, MIGRASI_4_5, MIGRASI_5_6, MIGRASI_6_7, MIGRASI_7_8, MIGRASI_8_9)
+                    .addMigrations(MIGRASI_3_4, MIGRASI_4_5, MIGRASI_5_6, MIGRASI_6_7, MIGRASI_7_8, MIGRASI_8_9, MIGRASI_9_10)
                     .build().also { instance = it }
             }
 
@@ -118,6 +118,34 @@ abstract class AppDatabase : RoomDatabase() {
         val MIGRASI_7_8 = object : Migration(7, 8) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `pengeluaran` ADD COLUMN `totalBayar` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        /**
+         * v0.7 -> v0.8: produksi bisa menghasilkan bahan setengah jadi, dan bahan bisa ditakar per gram.
+         * Tabel produksi dibuat ulang karena barangId sekarang boleh kosong. Foreign key belum aktif
+         * selama migrasi (Room mengaktifkannya di onOpen), jadi rincian produksi tidak ikut terhapus.
+         */
+        val MIGRASI_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `bahan` ADD COLUMN `isiGram` REAL NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `bahan` ADD COLUMN `setengahJadi` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    "CREATE TABLE `produksi_baru` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`tanggal` INTEGER NOT NULL, `barangId` INTEGER, `hasil` REAL NOT NULL, " +
+                        "`catatan` TEXT NOT NULL, `draft` INTEGER NOT NULL, `hasilBahanId` INTEGER, " +
+                        "FOREIGN KEY(`barangId`) REFERENCES `barang`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT , " +
+                        "FOREIGN KEY(`hasilBahanId`) REFERENCES `bahan`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT )",
+                )
+                db.execSQL(
+                    "INSERT INTO `produksi_baru` (`id`, `tanggal`, `barangId`, `hasil`, `catatan`, `draft`) " +
+                        "SELECT `id`, `tanggal`, `barangId`, `hasil`, `catatan`, `draft` FROM `produksi`",
+                )
+                db.execSQL("DROP TABLE `produksi`")
+                db.execSQL("ALTER TABLE `produksi_baru` RENAME TO `produksi`")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_produksi_barangId` ON `produksi` (`barangId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_produksi_tanggal` ON `produksi` (`tanggal`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_produksi_hasilBahanId` ON `produksi` (`hasilBahanId`)")
             }
         }
 

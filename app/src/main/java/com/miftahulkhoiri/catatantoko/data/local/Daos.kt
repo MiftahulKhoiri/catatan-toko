@@ -45,6 +45,7 @@ interface BarangDao {
 }
 
 private const val DIBELI_SQL = "COALESCE((SELECT SUM(jumlah) FROM pengeluaran WHERE bahanId = h.id), 0)"
+private const val DIBUAT_SQL = "COALESCE((SELECT SUM(hasil) FROM produksi WHERE hasilBahanId = h.id AND draft = 0), 0)"
 private const val DIPAKAI_SQL = "(COALESCE((SELECT SUM(pb.jumlah) FROM produksi_bahan pb " +
     "JOIN produksi p ON p.id = pb.produksiId WHERE pb.bahanId = h.id AND p.draft = 0), 0) " +
     "+ COALESCE((SELECT SUM(jumlah) FROM pemakaian WHERE bahanId = h.id), 0))"
@@ -52,13 +53,15 @@ private const val DIPAKAI_SQL = "(COALESCE((SELECT SUM(pb.jumlah) FROM produksi_
 @Dao
 interface BahanDao {
     @Query(
-        "SELECT h.*, (h.stokAwal + $DIBELI_SQL - $DIPAKAI_SQL) AS stok, $DIBELI_SQL AS dibeli, $DIPAKAI_SQL AS dipakai " +
+        "SELECT h.*, (h.stokAwal + $DIBELI_SQL + $DIBUAT_SQL - $DIPAKAI_SQL) AS stok, " +
+            "$DIBELI_SQL AS dibeli, $DIBUAT_SQL AS dibuat, $DIPAKAI_SQL AS dipakai " +
             "FROM bahan h ORDER BY h.nama COLLATE NOCASE",
     )
     fun semuaDenganStok(): Flow<List<BahanDenganStok>>
 
     @Query(
-        "SELECT h.*, (h.stokAwal + $DIBELI_SQL - $DIPAKAI_SQL) AS stok, $DIBELI_SQL AS dibeli, $DIPAKAI_SQL AS dipakai " +
+        "SELECT h.*, (h.stokAwal + $DIBELI_SQL + $DIBUAT_SQL - $DIPAKAI_SQL) AS stok, " +
+            "$DIBELI_SQL AS dibeli, $DIBUAT_SQL AS dibuat, $DIPAKAI_SQL AS dipakai " +
             "FROM bahan h WHERE h.id = :id",
     )
     suspend fun cariDenganStok(id: Long): BahanDenganStok?
@@ -69,8 +72,18 @@ interface BahanDao {
     @Query("SELECT * FROM bahan WHERE LOWER(TRIM(nama)) = LOWER(TRIM(:nama)) LIMIT 1")
     suspend fun cariNama(nama: String): BahanEntity?
 
-    @Query("SELECT hargaSatuan FROM pengeluaran WHERE bahanId = :id ORDER BY tanggal DESC, id DESC LIMIT 1")
-    suspend fun hargaBelanjaTerbaru(id: Long): Long?
+    @Query("SELECT tanggal, hargaSatuan AS harga FROM pengeluaran WHERE bahanId = :id ORDER BY tanggal DESC, id DESC LIMIT 1")
+    suspend fun hargaBelanjaTerbaru(id: Long): HargaBertanggal?
+
+    @Query("UPDATE bahan SET isiGram = :gram WHERE id = :id")
+    suspend fun ubahIsiGram(id: Long, gram: Double)
+
+    @Query("UPDATE bahan SET setengahJadi = 1 WHERE id = :id")
+    suspend fun tandaiSetengahJadi(id: Long)
+
+    /** Berapa kali bahan ini dibuat lewat Produksi (termasuk yang belum selesai). */
+    @Query("SELECT COUNT(*) FROM produksi WHERE hasilBahanId = :id")
+    suspend fun jumlahDibuat(id: Long): Int
 
     @Query("UPDATE bahan SET hargaTerakhir = :harga WHERE id = :id")
     suspend fun ubahHarga(id: Long, harga: Long)
@@ -96,11 +109,14 @@ interface BahanDao {
 interface ProduksiDao {
     @Query(
         """
-        SELECT p.id, p.tanggal, p.barangId, b.nama AS namaBarang, b.satuan, p.hasil, p.catatan, p.draft,
+        SELECT p.id, p.tanggal, p.hasilBahanId IS NOT NULL AS setengahJadi,
+               COALESCE(b.nama, h.nama, '') AS namaBarang, COALESCE(b.satuan, h.satuan, '') AS satuan, p.hasil, p.catatan, p.draft,
                COALESCE((SELECT SUM(biaya) FROM produksi_biaya WHERE produksiId = p.id), 0) AS totalBiaya,
                COALESCE((SELECT SUM(CAST(ROUND(jumlah * hargaSatuan) AS INTEGER)) FROM produksi_bahan WHERE produksiId = p.id), 0) AS biayaBahan,
                COALESCE((SELECT GROUP_CONCAT(nama, ', ') FROM produksi_bahan WHERE produksiId = p.id), '') AS rincianBahan
-        FROM produksi p JOIN barang b ON b.id = p.barangId
+        FROM produksi p
+        LEFT JOIN barang b ON b.id = p.barangId
+        LEFT JOIN bahan h ON h.id = p.hasilBahanId
         ORDER BY p.draft DESC, p.tanggal DESC, p.id DESC
         """,
     )
@@ -111,6 +127,12 @@ interface ProduksiDao {
 
     @Query("SELECT * FROM produksi WHERE barangId = :barangId AND draft = 0 ORDER BY tanggal DESC, id DESC LIMIT 1")
     suspend fun terakhirUntuk(barangId: Long): ProduksiEntity?
+
+    @Query("SELECT * FROM produksi WHERE hasilBahanId = :bahanId AND draft = 0 ORDER BY tanggal DESC, id DESC LIMIT 1")
+    suspend fun terakhirUntukBahan(bahanId: Long): ProduksiEntity?
+
+    @Query("SELECT hasilBahanId AS bahanId, hasil AS jumlah, tanggal FROM produksi WHERE hasilBahanId IS NOT NULL AND draft = 0")
+    fun bahanDibuat(): Flow<List<BahanDibuat>>
 
     @Query("SELECT * FROM produksi_biaya WHERE produksiId = :produksiId ORDER BY id")
     suspend fun biaya(produksiId: Long): List<ProduksiBiayaEntity>
@@ -128,12 +150,12 @@ interface ProduksiDao {
     suspend fun bahan(produksiId: Long): List<ProduksiBahanEntity>
 
     @Query(
-        "SELECT pb.bahanId, pb.nama, pb.jumlah, pb.hargaSatuan, p.tanggal FROM produksi_bahan pb " +
+        "SELECT pb.bahanId, pb.nama, pb.jumlah, pb.hargaSatuan, p.tanggal, p.hasilBahanId IS NOT NULL AS untukSetengahJadi FROM produksi_bahan pb " +
             "JOIN produksi p ON p.id = pb.produksiId WHERE p.draft = 0",
     )
     fun bahanTerpakai(): Flow<List<BahanTerpakai>>
 
-    @Query("SELECT p.tanggal, pb.biaya FROM produksi_biaya pb JOIN produksi p ON p.id = pb.produksiId WHERE p.draft = 0")
+    @Query("SELECT p.tanggal, pb.biaya, p.hasilBahanId IS NOT NULL AS untukSetengahJadi FROM produksi_biaya pb JOIN produksi p ON p.id = pb.produksiId WHERE p.draft = 0")
     fun biayaBertanggal(): Flow<List<BiayaBertanggal>>
 
     @Query("SELECT * FROM produksi_bahan") suspend fun semuaBahanList(): List<ProduksiBahanEntity>
