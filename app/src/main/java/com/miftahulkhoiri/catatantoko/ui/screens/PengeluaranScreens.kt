@@ -34,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.miftahulkhoiri.catatantoko.data.local.Kategori
+import com.miftahulkhoiri.catatantoko.ui.ISI_IKAT
 import com.miftahulkhoiri.catatantoko.ui.PabrikVM
 import com.miftahulkhoiri.catatantoko.ui.PengeluaranFormViewModel
 import com.miftahulkhoiri.catatantoko.ui.PengeluaranListViewModel
@@ -174,7 +175,7 @@ fun FormPengeluaranScreen(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     FilterChip(selected = !vm.kemasanAktif, onClick = { vm.pilihCaraBeli(null) }, label = { Text("Biasa") })
-                    listOf("dus", "karton", "pak", "karung", "renteng", "partai").forEach { k ->
+                    listOf("ikat", "dus", "karton", "pak", "karung", "renteng", "partai").forEach { k ->
                         FilterChip(
                             selected = vm.kemasanAktif && vm.namaKemasan == k,
                             onClick = { vm.pilihCaraBeli(k) },
@@ -183,13 +184,29 @@ fun FormPengeluaranScreen(
                     }
                 }
             }
+            val satuanIsi = vm.satuan.ifBlank { "satuan" }
             val satuanTeks = if (vm.kemasanAktif) vm.namaKemasan.ifBlank { "pak" } else satuanBahan
+            if (vm.kemasanAktif && vm.namaKemasan == "ikat" && !vm.bahanLama) {
+                Text("1 ikat berisi", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ISI_IKAT.forEach { s ->
+                        FilterChip(selected = vm.satuan == s, onClick = { vm.satuan = s }, label = { Text(s) })
+                    }
+                }
+            }
+            if (vm.satuanSamaKemasan) {
+                Text(
+                    "Stok ${vm.nama} dicatat per ${vm.namaKemasan}, jadi isinya tidak bisa dihitung. " +
+                        "Pilih \"Biasa\", atau tulis nama bahan baru supaya stoknya dihitung per piring atau bungkus.",
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
             if (vm.kemasanAktif) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     KolomTeks("Jumlah ${vm.namaKemasan}", vm.jumlah, { vm.jumlah = it }, Modifier.weight(1f), desimal = true)
                     KolomTeks(
                         "Isi per ${vm.namaKemasan}", vm.isiKemasan, { vm.isiKemasan = it }, Modifier.weight(1f), desimal = true,
-                        keterangan = if (vm.namaKemasan == "karung") "Berapa $satuanBahan, mis. 50" else "Berapa $satuanBahan, mis. 40",
+                        keterangan = if (vm.namaKemasan == "karung") "Berapa $satuanIsi, mis. 50" else "Berapa $satuanIsi, mis. 40",
                     )
                 }
             } else {

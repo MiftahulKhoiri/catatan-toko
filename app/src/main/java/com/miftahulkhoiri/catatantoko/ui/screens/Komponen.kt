@@ -354,7 +354,7 @@ fun BarisSakelar(judul: String, keterangan: String, nilai: Boolean, onUbah: (Boo
 }
 
 /** Satuan yang sering dipakai, untuk dipilih cepat. */
-val SATUAN_UMUM = listOf("kg", "gram", "ons", "liter", "ml", "biji", "butir", "bungkus", "ikat", "karung", "botol", "porsi", "pcs")
+val SATUAN_UMUM = listOf("kg", "gram", "ons", "liter", "ml", "biji", "butir", "bungkus", "piring", "ikat", "karung", "botol", "porsi", "pcs")
 
 /**
  * Pilihan takaran (kg / gram / ons / ...) untuk mengisi jumlah bahan.
