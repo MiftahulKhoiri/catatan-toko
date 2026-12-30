@@ -25,6 +25,9 @@ fun pilihanKonversi(satuan: String, isiGram: Double = 0.0): List<Pair<String, Do
 /** true untuk satuan seperti bungkus/karung/biji: perlu tahu berat 1 satuan sebelum bisa ditakar gram. */
 fun perluIsiGram(satuan: String): Boolean = pilihanKonversi(satuan).size == 1
 
+/** Buang sisa hitungan pecahan komputer, mis. 0,30000000000000004 -> 0,3. */
+fun rapikan(d: Double): Double = Math.round(d * 1e9) / 1e9
+
 /** Isian jumlah yang enak dibaca. */
 data class IsianJumlah(val teks: String, val satuan: String?, val faktor: Double)
 

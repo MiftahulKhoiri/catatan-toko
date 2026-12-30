@@ -48,6 +48,7 @@ class SetengahJadiTest {
 
         // Data lama utuh setelah migrasi.
         assertEquals(1L, toko.cariProduksi(7)!!.barangId)
+        assertEquals(1.0, toko.cariProduksi(7)!!.kali, 0.0)
         assertEquals(1, toko.bahanProduksi(7).size)
         assertEquals(1, toko.biayaProduksi(7).size)
         assertEquals(15.0, toko.cariBahan(1)!!.stok, 1e-9)
