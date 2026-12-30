@@ -439,6 +439,9 @@ class PengeluaranListViewModel(toko: TokoRepository) : ViewModel() {
     val daftar: StateFlow<List<PengeluaranEntity>?> = toko.semuaPengeluaran().keState(this, null)
 }
 
+/** Pilihan satuan isi untuk pembelian per ikat. */
+val ISI_IKAT = listOf("piring", "bungkus", "biji")
+
 class PengeluaranFormViewModel(savedState: SavedStateHandle, private val toko: TokoRepository) : ViewModel() {
     val id = savedState.idArg()
     val baru get() = id == 0L
@@ -473,8 +476,16 @@ class PengeluaranFormViewModel(savedState: SavedStateHandle, private val toko: T
         if (kemasan == null) return
         namaKemasan = kemasan
         // Bahan baru: tebak satuan isinya.
-        if (!bahanLama) satuan = if (kemasan == "karung") "kg" else "bungkus"
+        if (!bahanLama) satuan = when {
+            kemasan == "karung" -> "kg"
+            kemasan == "ikat" -> satuan.takeIf { it in ISI_IKAT } ?: ISI_IKAT.first()
+            else -> "bungkus"
+        }
     }
+
+    /** true jika stok bahan lama memang dicatat per kemasan itu (mis. per ikat), jadi isinya tidak bisa dihitung. */
+    val satuanSamaKemasan: Boolean
+        get() = kemasanAktif && bahanLama && satuan.trim().equals(namaKemasan, ignoreCase = true)
 
     /** Jumlah dalam satuan bahan (mis. 5 pak × 10 = 50 bungkus). */
     fun jumlahSatuan(): Double? {
@@ -548,6 +559,7 @@ class PengeluaranFormViewModel(savedState: SavedStateHandle, private val toko: T
     fun simpan(selesai: () -> Unit) {
         val j = jumlahSatuan()
         if (kemasanAktif && (parseJumlah(isiKemasan) ?: 0.0) <= 0) { galat = "Isi berapa $satuan per $namaKemasan"; return }
+        if (satuanSamaKemasan) { galat = "Stok $nama dicatat per $namaKemasan. Pilih cara beli Biasa, atau pakai nama bahan baru"; return }
         val h = hargaPerSatuan()
         val dagangan = kategori == Kategori.DAGANGAN
         galat = when {
