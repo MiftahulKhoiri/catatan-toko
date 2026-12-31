@@ -110,7 +110,7 @@ interface ProduksiDao {
     @Query(
         """
         SELECT p.id, p.tanggal, p.hasilBahanId IS NOT NULL AS setengahJadi,
-               COALESCE(b.nama, h.nama, '') AS namaBarang, COALESCE(b.satuan, h.satuan, '') AS satuan, p.hasil, p.catatan, p.draft,
+               COALESCE(b.nama, h.nama, '') AS namaBarang, COALESCE(b.satuan, h.satuan, '') AS satuan, p.hasil, p.catatan, p.draft, p.kali,
                COALESCE((SELECT SUM(biaya) FROM produksi_biaya WHERE produksiId = p.id), 0) AS totalBiaya,
                COALESCE((SELECT SUM(CAST(ROUND(jumlah * hargaSatuan) AS INTEGER)) FROM produksi_bahan WHERE produksiId = p.id), 0) AS biayaBahan,
                COALESCE((SELECT GROUP_CONCAT(nama, ', ') FROM produksi_bahan WHERE produksiId = p.id), '') AS rincianBahan

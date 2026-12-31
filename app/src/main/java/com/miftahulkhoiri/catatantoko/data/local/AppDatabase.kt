@@ -21,7 +21,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         JualanRombongItemEntity::class,
         PemakaianEntity::class,
     ],
-    version = 10,
+    version = 11,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -49,7 +49,7 @@ abstract class AppDatabase : RoomDatabase() {
                     // Versi 1-2 hanya APK uji coba awal, aman dibuat ulang.
                     // Mulai rilis v0.1 wajib memakai Migration.
                     .fallbackToDestructiveMigrationFrom(true, 1, 2)
-                    .addMigrations(MIGRASI_3_4, MIGRASI_4_5, MIGRASI_5_6, MIGRASI_6_7, MIGRASI_7_8, MIGRASI_8_9, MIGRASI_9_10)
+                    .addMigrations(MIGRASI_3_4, MIGRASI_4_5, MIGRASI_5_6, MIGRASI_6_7, MIGRASI_7_8, MIGRASI_8_9, MIGRASI_9_10, MIGRASI_10_11)
                     .build().also { instance = it }
             }
 
@@ -146,6 +146,13 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_produksi_barangId` ON `produksi` (`barangId`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_produksi_tanggal` ON `produksi` (`tanggal`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_produksi_hasilBahanId` ON `produksi` (`hasilBahanId`)")
+            }
+        }
+
+        /** v0.8 -> v0.9: jumlah komposisi (resep) yang dibuat dalam satu produksi. */
+        val MIGRASI_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `produksi` ADD COLUMN `kali` REAL NOT NULL DEFAULT 1")
             }
         }
 

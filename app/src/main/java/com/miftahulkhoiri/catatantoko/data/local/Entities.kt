@@ -67,6 +67,11 @@ data class ProduksiEntity(
     val draft: Boolean = false,
     /** Bahan setengah jadi yang dibuat; null jika hasilnya barang siap jual. */
     val hasilBahanId: Long? = null,
+    /**
+     * Berapa komposisi (resep) yang dibuat. [hasil] dan jumlah bahan yang tersimpan sudah total
+     * (sudah dikali); angka ini hanya untuk menampilkan lagi takaran 1 komposisi.
+     */
+    @ColumnInfo(defaultValue = "1") val kali: Double = 1.0,
 )
 
 /** Rincian biaya satu produksi: bahan, gas, dll. */
@@ -97,6 +102,7 @@ data class ProduksiRingkas(
     val biayaBahan: Long = 0,
     val rincianBahan: String = "",
     val draft: Boolean = false,
+    val kali: Double = 1.0,
 ) {
     /** Modal = bahan yang dipakai + biaya lain. */
     val totalModal: Long get() = totalBiaya + biayaBahan
